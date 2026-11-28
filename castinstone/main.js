@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.15';
+  const VERSION = 'v1.16';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -317,6 +317,7 @@
     // pages open from it (titleSub) and have a way back. `home`: either of the two.
     const home = m === 'start' || m === 'pause';
     showTitle(home && !titleSub);
+    if (m === 'intro') { $('panelWrap').hidden = true; $('titleWrap').hidden = true; return; }
     $('btnBack').hidden = !home;
     $('panelWrap').hidden = m === 'play' || m === 'rest' || m === 'map' || m === 'end' || (home && !titleSub);
     if (!home) titleSub = false;
@@ -392,7 +393,26 @@
     $('optSound').setAttribute('aria-checked', KAudio.muted ? 'false' : 'true');
   }
   const resetMap = () => { game.reset(true); game.players[ME].skin = skin; acc = 0; mapTick = 0; save(); };
-  $('btnGo').addEventListener('click', () => { const first = mode === 'start' && !hadSave && !toldPremise; KAudio.start(); resume(); if (first) { toldPremise = true; toast('Three champions hold the seals on the Emberwyrm. Find them.', 'big'); } });
+  // The opening (v1.16, intro.js) plays when a game with no save is begun, and from "Watch the story" in the Golem tab.
+  // Never in co-op. It ends by handing over to play in the same picture.
+  function playIntro() {
+    if (KNet.busy || KIntro.on) return;
+    setMode('intro');
+    KIntro.start({ R, game, me: game.players[ME], reduced: reduced.matches, replay: began || hadSave, onDone: () => {
+      try { localStorage.setItem('castinstone.intro', '1'); } catch (e) {}
+      look.x = look.y = 0.5; resume();
+      if (!toldPremise && !hadSave) { toldPremise = true; setTimeout(() => toast('Three champions hold the seals on the Emberwyrm. Find them.', 'big'), 2600); }
+    } });
+  }
+  // (the tests' browsers go straight to play unless the address asks for the opening: ?intro)
+  const autoIntro = !navigator.webdriver || /[?&]intro\b/.test(location.search);
+  const seenIntro = () => { try { return localStorage.getItem('castinstone.intro') === '1'; } catch (e) { return false; } };
+  $('btnGo').addEventListener('click', () => { const first = mode === 'start' && !hadSave && !began; KAudio.start(); if (first && autoIntro) return playIntro(); resume(); });
+  $('btnStory').addEventListener('click', () => { KAudio.start(); playIntro(); });
+  // while it plays, any key, press or controller button asks to skip, and a second one skips
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, e => { if (!KIntro.on) return; e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) KIntro.press(); }, { capture: true });
+  for (const type of ['keyup', 'pointerup', 'click']) addEventListener(type, e => { if (KIntro.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true });
+  let introPad = false;
   let toldPremise = false;
   for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => KAudio.start(), { capture: true, passive: true });   // v1.00: every time, as MORPHOS (iOS can interrupt sound at any point)
   const muteBtn = $('btnMute');
@@ -408,7 +428,9 @@
   // a new game: a second press confirms, as it replaces the saved world and the golem's progress
   function newGame() {
     game = new KGame.Game(randomSeed()); game.players[ME].skin = skin; window.cis.game = game;
-    KSave.clear(); save(); acc = 0; mapTick = 0; toasts.length = 0; KAudio.start(); resume();
+    KSave.clear(); save(); acc = 0; mapTick = 0; toasts.length = 0; KAudio.start();
+    if (autoIntro && !seenIntro() && !KNet.busy) { began = false; return playIntro(); }   // a new game by someone who has never seen the opening
+    resume();
   }
   $('btnNewCave').addEventListener('click', () => {
     if (!confirmNew) { confirmNew = true; $('btnNewCave').textContent = 'Press again to confirm'; return; }
@@ -428,10 +450,10 @@
 
   KInput.attach(view, {
     blocked: () => mode !== 'play',
-    onClose: () => { if (titleSub && (mode === 'start' || mode === 'pause')) homeBack(); else if (mode !== 'start') resume(); },
-    onPause: () => { if (titleSub && (mode === 'start' || mode === 'pause')) return homeBack(); if (mode === 'start') return; setMode(mode === 'play' ? 'pause' : 'play'); },
-    onHelp: () => setMode(mode === 'help' ? 'play' : 'help'),
-    onMap: () => { if (mode === 'play') setMode('map'); else if (mode === 'map') setMode('play'); },
+    onClose: () => { if (mode === 'intro') return; if (titleSub && (mode === 'start' || mode === 'pause')) homeBack(); else if (mode !== 'start') resume(); },
+    onPause: () => { if (mode === 'intro') return; if (titleSub && (mode === 'start' || mode === 'pause')) return homeBack(); if (mode === 'start') return; setMode(mode === 'play' ? 'pause' : 'play'); },
+    onHelp: () => { if (mode !== 'intro') setMode(mode === 'help' ? 'play' : 'help'); },
+    onMap: () => { if (mode === 'intro') return; if (mode === 'play') setMode('map'); else if (mode === 'map') setMode('play'); },
     onReset: () => {},
     onFull: fullScreen,
     onMute: () => { KAudio.start(); KAudio.setMuted(!KAudio.muted); showMute(); },
@@ -826,6 +848,11 @@
     // without telling the page is caught within a frame; and every 20 frames the page is put back if anything scrolled it
     fit();
     if (++frameN % 20 === 0) { const vv = window.visualViewport; if (scrollX || scrollY || document.documentElement.scrollTop || document.body.scrollTop || (vv && Math.abs(vv.offsetTop) > 1)) { scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } }
+    if (KIntro.on) {   // the opening has the picture to itself
+      let down = false; try { for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) if (gp) for (const b of gp.buttons) if (b.pressed) down = true; } catch (e) {}
+      if (down && !introPad) KIntro.press(); introPad = down;
+      KIntro.frame(dt); return;
+    }
     const padAct = KInput.poll(mode === 'play', now);
     if (padAct) padMenu(padAct);
     if (KNet.on) {
@@ -1024,5 +1051,5 @@
 
   buildControls();
 
-  window.cis = { get game() { return game; }, set game(g) { game = g; }, R, save, setMode, toast, rest: buildRest, act, get me() { return ME; } };
+  window.cis = { get game() { return game; }, set game(g) { game = g; }, R, save, setMode, toast, rest: buildRest, act, playIntro, get me() { return ME; } };
 })();

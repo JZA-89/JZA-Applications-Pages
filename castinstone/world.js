@@ -81,9 +81,10 @@ const KWorld = (() => {
   class World {
     // lift: levels added everywhere in the cave (a deeper cave after the Emberwyrm falls: game.depth)
     // act: which act's regions and boss this cave has (KData.acts)
-    constructor(seed, lift = 0, act = 0) {
+    // stage: { w, h } makes an empty set of that size instead of a generated cave (the intro builds its own, intro.js)
+    constructor(seed, lift = 0, act = 0, stage = null) {
       this.lift = lift | 0; this.act = act | 0; this.biomes = KData.acts[this.act].biomes;
-      const { w, h, chunk } = KData.world;
+      const { w, h } = stage || KData.world, chunk = KData.world.chunk;
       this.w = w; this.h = h; this.cs = chunk; this.shift = Math.log2(chunk);
       this.cw = Math.ceil(w / chunk); this.ch = Math.ceil(h / chunk);
       this.mat = new Uint8Array(w * h);
@@ -103,6 +104,8 @@ const KWorld = (() => {
       this.caches = [];
       this.decor = [];   // things drawn behind, not part of the sand: mine posts, lanterns (render.drawDecor)
       this.dummySpots = [];
+      if (stage) { this.lodestones = []; this.bw = w >> 4; this.biomeMap = new Uint8Array(this.bw * (h >> 4)); this.hub = { x: w >> 1, y: h >> 1, rx: 60, ry: 40 }; this.nodes = []; this.edges = []; this.enemyHomes = []; this.lair = null;
+        this.explored = new Uint8Array(this.cw * this.ch); this.changed = new Uint8Array(this.cw * this.ch); return; }
       this.generate();
     }
 

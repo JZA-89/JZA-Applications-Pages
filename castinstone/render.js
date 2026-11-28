@@ -10,6 +10,7 @@ const KRender = (() => {
   const { M, materials, elements, view: V } = KData;
 
   // The player is a rock golem; its look (one of four) comes from KData.golems.
+  const LAMP_ON = { k: [44, 36, 34], y: [255, 214, 130], o: [255, 170, 80] };
   const STONE = { h: [214, 206, 192], m: [150, 143, 138], d: [96, 90, 94], s: [52, 44, 54], k: [20, 16, 24], g: [122, 172, 150], e: [255, 236, 196] };
   // per golem: width, the pixels that can chip off, and where the slots sit (for the glow)
   const SKINS = KData.golems.map(g => {
@@ -620,7 +621,9 @@ const KRender = (() => {
       const world = game.world;
       if (world !== this.world) this.setWorld(world);
       const p = game.players[game.me || 0];   // this device's golem (the second one for a co-op guest)
-      let cx = Math.round(p.x - V.w * (opt.lookX || 0.5)), cy = Math.round(p.y - 8 - V.h * (opt.lookY || 0.5));   // lookX, lookY: where across the screen the golem stands (the title screen puts it right of centre)
+      this._opt = opt;
+      let cx = Math.round(p.x - V.w * (opt.lookX || 0.5)), cy = Math.round(p.y - 8 - V.h * (opt.lookY || 0.5));
+      if (opt.cam) { cx = Math.round(opt.cam.x - V.w / 2); cy = Math.round(opt.cam.y - V.h / 2); }   // the intro points the view itself   // lookX, lookY: where across the screen the golem stands (the title screen puts it right of centre)
       if (game.shake > 0 && !opt.reduced) { cx += Math.round((Math.random() - 0.5) * game.shake); cy += Math.round((Math.random() - 0.5) * game.shake); }
       cx = Math.max(0, Math.min(world.w - V.w, cx)); cy = Math.max(0, Math.min(world.h - V.h, cy));
       this.cam.x = cx; this.cam.y = cy;
@@ -628,22 +631,25 @@ const KRender = (() => {
 
       this.frameNo++;
       // v0.77: only cells within the golem's sight are drawn and lit; past it the picture is black anyway (main.js fade)
-      { const R = this.sightR || 1e5, sx = p.x - cx, sy = p.y - 8 - cy, sp = this.span || (this.span = new Int16Array(4096));
+      { const R = opt.sight || this.sightR || 1e5, sx = p.x - cx, sy = p.y - 8 - cy, sp = this.span || (this.span = new Int16Array(4096));
         for (let vy = 0; vy < V.h; vy++) { const dy = vy - sy, q = R * R - dy * dy; if (q <= 0) { sp[vy * 2] = 0; sp[vy * 2 + 1] = 0; continue; } const r = Math.sqrt(q); sp[vy * 2] = Math.max(0, Math.floor(sx - r)); sp[vy * 2 + 1] = Math.min(V.w, Math.ceil(sx + r)); } }
       this.drawCells(world, game.time);
       this.drawDecor(game);
       this.ambient(game, opt.dt);
       this.drawMotes(false);
       this.drawLodestones(game, game.time);
+      this.drawSleepers(game, opt);
       for (const d of game.dummies) this.drawDummy(d);
       for (const e of game.enemies) if (!e.asleep && !e.dead) { if (e.kind === 'crawler') this.drawCrawler(e, game.time); else this.drawEnemy(e, game.time); }
       if (game.boss && !game.boss.dead) this.drawBoss(game.boss, game);
       for (const pl of game.players) this.drawGolem(pl, game.time, opt.reduced);
+      if (opt.actors) opt.actors(this);   // the intro's own figures, lit like everything else
       this.drawCaches(game);
       this.drawTablets(game);
       this.drawLoot(game);
       if (!opt.flat) this.lightFrame(game);
       this.drawMotes(true);
+      if (opt.over) opt.over(this);   // and what of theirs glows by itself
       this.drawProjectiles(game);
       this.drawParticles(game);
       this.drawFx(game);
@@ -864,6 +870,42 @@ const KRender = (() => {
       }
     }
 
+    // The golems that were never woken (v1.16): they stand in the waking hall, overgrown, for good, and a root runs along
+    // the roof to the hub's Lodestone (its touch is what woke you). Drawn only: nothing in the rules knows of either.
+    // opt.sleep = { lichen, root } (0 to 1) lets the intro grow them.
+    hallStory(world) {
+      if (world._story) return world._story;
+      const out = { golems: [], root: [] }, H = world.hall, l = world.lodestones && world.lodestones[0];
+      if (H && l) {
+        let k = 0;
+        const taken = [[world.spawn.x, 26], ...(world.dummySpots || []).map(d => [d.x, 16])];   // not where you wake, nor on the practice posts
+        for (const dx of [-30, 34, -56, 60, -82, 86, -108, 112]) { const x = Math.round(l.x + dx); if (x < H.x0 + 8 || x > H.x1 - 8 || taken.some(q => Math.abs(q[0] - x) < q[1])) continue;
+          out.golems.push({ x, y: H.floor, skin: (k * 3 + 1 + (world.seed & 3)) % SKINS.length, flip: dx > 0, seed: 11 + k++ }); }
+        const roof = x => { let y = H.floor - 8; while (y > H.floor - 90 && !world.solid(x, y)) y--; return y + 1; };
+        const x1 = H.x1 - 3, top = roof(Math.round(l.x));
+        for (let x = x1; x > l.x; x--) out.root.push([x, roof(x), 1]);
+        for (let y = top; y < l.y - 13; y++) out.root.push([Math.round(l.x + Math.sin(y * 0.35) * 1.3), y, 0]);
+      }
+      return world._story = out;
+    }
+    drawSleepers(game, opt) {
+      const world = game.world; if (!world.hall) return;
+      const st = this.hallStory(world), sl = opt.sleep || { lichen: 1, root: 1 }, cx = this.cam.x, cy = this.cam.y;
+      for (const g of st.golems) {
+        const S = SKINS[g.skin]; if (g.x - cx < -24 || g.x - cx > V.w + 24 || !world.solid(g.x, g.y) || world.solid(g.x, g.y - 6)) continue;
+        this.plotGolem(g.skin, g.x - cx - (S.W >> 1), g.y - cy - S.H, g.flip, [null, null], { asleep: 0.02 + 0.98 * sl.lichen, seed: g.seed });
+      }
+      const n = Math.floor(st.root.length * sl.root);
+      for (let i = 0; i < n; i++) {
+        const [x, y, hug] = st.root[i]; if (hug && !world.solid(x, y - 1) && !world.solid(x, y - 3)) continue;   // the roof it clung to is gone
+        const c = hash(x, y, 313) < 0.3 ? [150, 52, 62] : [98, 34, 46];
+        this.plot(x - cx, y - cy, c[0], c[1], c[2]);
+        if (hug && hash(x, 0, 314) < 0.5) this.plot(x - cx, y + 1 - cy, 84, 30, 40);
+        if (hug && hash(x, 0, 315) < 0.09) for (let j = 2; j < 2 + (hash(x, 1, 316) * 5 | 0); j++) this.plot(x - cx, y + j - cy, 98, 34, 46);   // a rootlet hanging
+      }
+      if (n > 0 && sl.tip !== false) { const t = st.root[n - 1]; this.rootTip = t; } else this.rootTip = null;
+    }
+
     // One golem, top-left at (ox, oy). Also used for the picker previews.
     plotGolem(skin, ox, oy, flip, slots, opts = {}) {
       const S = SKINS[skin], e0 = slots[0] && elements[slots[0]].color, e1 = slots[1] && elements[slots[1]].color;
@@ -884,6 +926,10 @@ const KRender = (() => {
           else if (ch === 'c') col = mix || STONE.s;
           else col = STONE[ch];
           if (opts.flashSlots && (ch === 'L' || ch === 'R')) col = opts.flashSlots;
+          if (opts.asleep) {   // a golem never woken, or not yet: dull, eyes dark, lichen creeping over it (asleep: 0 to 1, how overgrown)
+            col = ch === 'L' || ch === 'R' || ch === 'c' || ch === 'e' || ch === 'g' ? [26, 22, 30] : [col[0] * 0.62, col[1] * 0.62, col[2] * 0.66];
+            if (ch !== 'k' && hash(x + (opts.seed || 0) * 7, y, 311) < opts.asleep * (0.16 + 0.5 * (1 - y / S.H))) col = hash(x, y, 312) < 0.5 ? [70, 104, 84] : [52, 82, 70];
+          }
           if (opts.flash) col = [255, 246, 236];
           const sx = ox + (flip ? S.W - 1 - x : x);
           if (!P) { this.plot(sx, oy + y, col[0], col[1], col[2]); continue; }
@@ -941,7 +987,8 @@ const KRender = (() => {
       }
       let flashSlots = null;
       if (p.slotFlash > 0) flashSlots = p.slots[0] && p.slots[1] ? [255, 255, 255] : [255, 120, 90];
-      this.plotGolem(p.skin, ox, oy, p.facing < 0, p.slots, { chipped, flash: p.flash > 0, flashSlots, pose: reduced ? null : this.golemPose(p, time) });
+      if (p.eyes) flashSlots = p.eyes;   // the intro: eyes alight
+      this.plotGolem(p.skin, ox, oy, p.facing < 0, p.slots, { chipped, flash: p.flash > 0, flashSlots, asleep: p.asleep, seed: 5, pose: reduced || p.asleep ? null : this.golemPose(p, time) });
     }
 
     // The Emberwyrm: a chain of basalt plates with glowing cracks, and a head
@@ -983,11 +1030,11 @@ const KRender = (() => {
     }
 
     drawEnemy(e, time) {
-      const key = e.kind === 'boss' ? e.type : e.kind, frames = ENEMY_ART[key], C = ENEMY_COL[key];
+      const key = e.kind === 'boss' ? e.type : e.kind, frames = e.art || ENEMY_ART[key], C = e.pal || ENEMY_COL[key];   // art, pal: the intro's own figures
       const still = !e.flying && !e.anchored && Math.abs(e.vx || 0) < 5;   // walkers step only while moving
       const rows = frames.length > 1 && !still ? frames[Math.floor(time * (e.state === 'swoop' ? 18 : 8) + e.id) & 1] : frames[0];
       const W = rows[0].length, H = rows.length, flip = (e.anchored ? e.face : e.facing) < 0;
-      const S = e.champion || e.boss ? 2 : 1;   // champions and the king are drawn at twice the size
+      const S = e.scale || (e.champion || e.boss ? 2 : 1);   // champions and the king are drawn at twice the size
       const lift = (e.kind === 'warden' && (e.state === 'windup' || e.state === 'throw') ? 1 : 0) - (e.kind === 'frog' && e.state === 'windup' ? 1 : 0);
       const ox = Math.round(e.x - this.cam.x) - ((W * S) >> 1), oy = Math.round(e.y - this.cam.y) - H * S - lift;
       const warn = (e.state === 'windup' || e.state === 'throw' || e.charging || (e.boss && e.state !== 'hover' && e.state !== 'idle')) ? 0.5 + 0.5 * Math.sin((e.t || time) * 40) : 0;
@@ -1109,8 +1156,8 @@ const KRender = (() => {
         } else if (d.kind === 'lamp') {
           const sx = d.x - cx, sy = d.y - cy; if (sx < -3 || sy < -8 || sx > VW + 3 || sy > VH + 3) continue;
           if (d.hold) for (let y = d.hold[1] + 1 - cy; y < sy - 2; y++) if (y >= 0 && y < VH && sx >= 0 && sx < VW) { const o = y * VW + sx; buf[o] = pack(60, 54, 58); kind[o] = 0; }
-          const T = ['.kkk.', 'kyoyk', 'koyok', 'kyoyk', '.kkk.'], C = { k: [44, 36, 34], y: [255, 214, 130], o: [255, 170, 80] };
-          for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = T[j][i]; if (ch === '.') continue; const vx = sx - 2 + i, vy = sy - 2 + j; if (vx < 0 || vy < 0 || vx >= VW || vy >= VH) continue; const o = vy * VW + vx, c = C[ch]; buf[o] = pack(c[0], c[1], c[2]); kind[o] = ch === 'k' ? 0 : 1; }
+          const lk = d.lit == null ? 1 : d.lit, T = ['.kkk.', 'kyoyk', 'koyok', 'kyoyk', '.kkk.'], C = lk >= 1 ? LAMP_ON : { k: [44, 36, 34], y: [40 + 215 * lk, 36 + 178 * lk, 40 + 90 * lk], o: [36 + 219 * lk, 32 + 138 * lk, 36 + 44 * lk] };
+          for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = T[j][i]; if (ch === '.') continue; const vx = sx - 2 + i, vy = sy - 2 + j; if (vx < 0 || vy < 0 || vx >= VW || vy >= VH) continue; const o = vy * VW + vx, c = C[ch]; buf[o] = pack(c[0], c[1], c[2]); kind[o] = ch === 'k' || lk < 0.5 ? 0 : 1; }
         }
       }
     }
@@ -1269,8 +1316,8 @@ const KRender = (() => {
         }
       };
       // the golems carry their own light, a little more the way they look
-      for (const p of game.players) if (!p.dead) {
-        seed(p.x, p.y - 8, 30, 1, 0.94, 0.86, 1.05);
+      for (const p of game.players) if (!p.dead && !p.asleep) {
+        seed(p.x, p.y - 8, 30, 1, 0.94, 0.86, 1.05 * (p.glow == null ? 1 : p.glow));
         seed(p.x + Math.cos(p.aim) * 30, p.y - 8 + Math.sin(p.aim) * 30, 14, 1, 0.94, 0.86, 0.45);
       }
       // burning and glowing cells, from the counts drawCells made (one square of 8 x 8 cells each)
@@ -1303,7 +1350,7 @@ const KRender = (() => {
       }
       // the region's own dim light, everywhere
       const me = game.players[game.me || 0], B = world.biomes[world.biomeAt(me.x, me.y - 8)];
-      const amb = Math.max(0.2, Math.min(0.46, 0.08 + (1 - (B.dark == null ? 0.6 : B.dark)) * 0.75));
+      const amb = this._opt && this._opt.amb != null ? this._opt.amb : Math.max(0.2, Math.min(0.46, 0.08 + (1 - (B.dark == null ? 0.6 : B.dark)) * 0.75));   // amb: the intro sets its own dark
       this.amb += (amb - this.amb) * 0.1;
     }
     shadeCells(game, L, LS) {
@@ -1454,7 +1501,7 @@ const KRender = (() => {
         if (s > 0) this.light(wx, wy, 9 + Math.min(10, s * 0.3), [140, 190, 255], 0.1 + Math.min(0.4, s / 50), true);
       }
       for (const L of game.loot) this.light(L.x, L.y - 2, 9, KData.runes.tiers[L.rune.tier].color, 0.55);
-      for (const d of game.world.decor || []) if (d.kind === 'lamp' && (!d.hold || game.world.get(d.hold[0], d.hold[1]) === M.WOOD)) this.light(d.x, d.y, 22, [255, 186, 110], 0.55 + 0.05 * Math.sin(game.time * 7 + d.x));
+      for (const d of game.world.decor || []) if (d.kind === 'lamp' && (!d.hold || game.world.get(d.hold[0], d.hold[1]) === M.WOOD)) this.light(d.x, d.y, 22, [255, 186, 110], (0.55 + 0.05 * Math.sin(game.time * 7 + d.x)) * (d.lit == null ? 1 : d.lit));
       for (const c of game.world.caches) if (!game.opened.has(c.id)) this.light(c.x, c.y - 4, 16, [255, 200, 110], 0.38 + 0.12 * Math.sin(game.time * 2 + c.id));
       for (let k = 0; k < game.bits.length; k += 3) this.light(game.bits[k].x, game.bits[k].y, 5, [140, 240, 230], 0.5);
       for (const pr of game.projectiles) {
@@ -1472,7 +1519,9 @@ const KRender = (() => {
       }
       for (const t of game.tablets) if (!game.read.has(t.id)) this.light(t.x, t.y - 6, 14, [150, 240, 230], 0.4 + 0.1 * Math.sin(game.time * 3 + t.x));
       for (const l of game.world.lodestones) if (game.found.has(l.id)) this.light(l.x, l.y - 8, 18, [201, 182, 255], 0.5 + 0.12 * Math.sin(game.time * 2.5 + l.x));
-      if (game.boss && !game.boss.dead) {
+      if (this._opt && this._opt.glow) this._opt.glow(this);   // the intro's lights
+      if (this.rootTip) this.light(this.rootTip[0], this.rootTip[1], 7, [255, 110, 110], 0.28 + 0.12 * Math.sin(game.time * 2.2));   // the root at the hub's Lodestone, faintly alive
+      if (game.boss && !game.boss.dead && game.boss.trail) {
         const b = game.boss;
         this.light(b.x, b.y - 6, 22, [255, 140, 50], 0.55);
         for (let i = 12; i < 72; i += 12) if (b.trail[i]) this.light(b.trail[i].x, b.trail[i].y, 12, [255, 120, 40], 0.3);
@@ -1512,5 +1561,5 @@ const KRender = (() => {
     ctx.putImageData(img, 0, 0);
   }
 
-  return { Renderer, preview, SKINS };
+  return { Renderer, preview, SKINS, ENEMY_ART, ENEMY_COL };
 })();

@@ -248,6 +248,17 @@ const KAudio = (() => {
   };
 
   // play a game sound at world (x, y), heard from (lx, ly)
+  // the intro's own sounds (v1.16), played as they are, not from a place in the cave
+  Object.assign(S, {
+    pick: (v, p) => { tone('triangle', 2100, 1500, 0.05, v * 0.3, p); noise('highpass', 5000, 2500, 1, 0.04, v * 0.35, p); noise('lowpass', 500, 200, 1, 0.07, v * 0.3, p); },
+    beat: (v, p) => { tone('sine', 66, 38, 0.2, v * 0.9, p); noise('lowpass', 160, 60, 1, 0.16, v * 0.5, p); tone('sine', 58, 34, 0.24, v * 0.6, p, 0.26); noise('lowpass', 140, 50, 1, 0.18, v * 0.3, p, 0.26); },
+    kindle: (v, p) => { tone('sine', 1320, 1760, 0.12, v * 0.1, p); noise('highpass', 6000, 3000, 1, 0.05, v * 0.1, p); },
+    door: (v, p) => { noise('lowpass', 500, 50, 0.8, 1.1, v, p); tone('sine', 60, 26, 1.0, v * 0.9, p); },
+    brick: (v, p) => { noise('lowpass', 900, 300, 1.5, 0.05, v * 0.35, p); },
+    wake: (v, p) => { [196, 294, 392, 587].forEach((f, k) => tone('sine', f, f * 1.003, 2.4, v * 0.2, p, k * 0.16)); noise('highpass', 5000, 2500, 1, 1.4, v * 0.05, p, 0.2); },
+    hollow: (v, p) => { tone('sawtooth', 110, 52, 1.4, v * 0.3, p); tone('sine', 880, 220, 1.2, v * 0.12, p); noise('bandpass', 900, 200, 2, 1.2, v * 0.3, p); },
+  });
+  function cue(name, vol = 1, pan = 0) { if (ctx && !muted && S[name]) S[name](vol, pan); }
   function play(name, x, y, lx, ly, vol = 1) {
     if (!ctx || muted || !S[name]) return;
     const dx = x - lx, dy = y - ly, d = Math.hypot(dx, dy);
@@ -294,5 +305,5 @@ const KAudio = (() => {
     if (r() < a * 0.07) tone('sine', 1100 + r() * 900, 2600, 0.04, 0.04 + 0.04 * a, (r() - 0.5) * 0.6);
   }
 
-  return { start, wake, play, hold, ambience, setMuted, setMood, setMusic, probe, get muted() { return muted; }, get music() { return musicOn; } };
+  return { start, wake, play, cue, hold, ambience, setMuted, setMood, setMusic, probe, get muted() { return muted; }, get music() { return musicOn; } };
 })();
