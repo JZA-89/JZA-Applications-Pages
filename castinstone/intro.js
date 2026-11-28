@@ -6,7 +6,7 @@ const KIntro = (() => {
   const { M } = KData;
   const SW = 1600, SH = 1536, FLOOR = 180;   // the set's size, and the floor of the diggers' hall
   const SHAFT1 = 640, SHAFT2 = 570;          // the diggers' shaft, and the golems'
-  const END = 66.4;
+  const END = 66.4, PRE = 4.2;   // PRE: seconds before the story's own clock starts (the winter outside); times below are the story's
   const hash = (i, j, s) => { let h = (Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const noise = (x, y, sc, s) => { x /= sc; y /= sc; const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), a = hash(i, j, s), b = hash(i + 1, j, s), c = hash(i, j + 1, s), d = hash(i + 1, j + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
   const clamp01 = v => Math.max(0, Math.min(1, v)), ease = k => { k = clamp01(k); return k * k * (3 - 2 * k); }, lerp = (a, b, k) => a + (b - a) * k;
@@ -16,7 +16,8 @@ const KIntro = (() => {
   // ---------- the words ----------
   // [from, to, text]; a class of its own for the forge's four words and the last two lines
   const LINES = [
-    [0.9, 4.3, 'They came under the mountain for warmth.'],
+    [-3.5, -0.5, 'One winter, the snow did not stop.'],
+    [0.6, 4.3, 'They came under the mountain for warmth.'],
     [5.5, 8.0, 'They dug. They built.'],
     [8.3, 11.5, 'For a hundred years the stone was kind.'],
     [12.4, 15.2, 'Their king wanted what lay under it.'],
@@ -67,7 +68,7 @@ const KIntro = (() => {
     // outside: open air above the snow, left of the mountain's side
     for (let y = 0; y < FLOOR + Math.round(2 * noise(0, 0, 1, 1)); y++) for (let x = 0; x < 420; x++) if (x < FACE(y) + (noise(x, y, 11, 12) - 0.5) * 7 && y < FLOOR - Math.round(3 * noise(x, 0, 30, 15))) mat[y * SW + x] = M.EMPTY;
     // water in the drowned rock, magma in the ember rock, black water below
-    disc(SHAFT2 + 25, 760, 19, M.WATER); disc(SHAFT2 - 24, 800, 15, M.WATER); disc(SHAFT1 + 46, 768, 22, M.MAGMA, true); disc(SHAFT2 - 30, 962, 15, M.MAGMA, true);
+    disc(SHAFT2 + 60, 760, 19, M.WATER); disc(SHAFT2 - 58, 812, 15, M.WATER); disc(SHAFT1 + 46, 768, 22, M.MAGMA, true); disc(SHAFT2 - 56, 962, 15, M.MAGMA, true);
     // the wyrm's lair: a hollow with a lake of magma
     for (let y = 880; y < 990; y++) for (let x = 630; x < 900; x++) { const e = Math.hypot((x - 765) / 122, (y - 932) / 46) + (noise(x, y, 14, 13) - 0.5) * 0.18; if (e < 1) { mat[y * SW + x] = y > 940 ? M.MAGMA : M.EMPTY; if (y > 940) w.life[y * SW + x] = 255; } }
     // the root's chamber, at the bottom of everything
@@ -121,7 +122,7 @@ const KIntro = (() => {
   function start(o) {
     stop(true);
     const set = buildSet();
-    S = { o, t: 0, set, jobs: [], parts: [], fx: [], cues: new Set(), acc: 0, black: 1, cam: { x: 556, y: 160 }, real: false, hint: 0, done: false,
+    S = { o, t: -PRE, set, jobs: [], parts: [], fx: [], cues: new Set(), acc: 0, black: 1, cam: { x: 556, y: 160 }, real: false, hint: 0, done: false,
       diggers: [], specks: [], golems: [], roots: [], lamps: [], king: null, enemies: [], boss: null, heart: null, shake: 0, sock: 0, quiet: !!o.quiet };
     S.scene = { world: set, players: [{ x: 0, y: 0, dead: true, id: 0, slots: [null, null], facing: 1, aim: 0, skin: 0, hp: 1, maxHp: 1, chips: [], channels: {} }], me: 0, enemies: S.enemies, dummies: [], boss: null,
       time: 0, shake: 0, loot: [], bits: [], projectiles: [], parts: S.parts, fx: S.fx, tablets: [], found: new Set(), opened: new Set(), read: new Set() };
@@ -166,7 +167,7 @@ const KIntro = (() => {
     job(rect(934, FLOOR - 9, 951, FLOOR - 5), 11.8, 11.9, M.COAL);
     job(rect(884, FLOOR - 13, 898, FLOOR - 1), 11.8, 11.9, M.ROCK, { id: 'block' });
     for (const x of [876, 1000, 1090, 1170, 1240, 1310, 1380]) lamp(x, FLOOR - 28, 11.9);
-    for (let k = 0; k < 8; k++) S.golems.push({ x: 1180 + k * 30, y: FLOOR, skin: [0, 3, 1, 2, 0, 1, 3, 2][k], flip: true, eyes: 0, asleep: 0.02, at: 0, seed: 21 + k, row: true });
+    for (let k = 0; k < 8; k++) S.golems.push({ x: 1180 + k * 30, y: FLOOR, skin: [1, 2, 3, 0, 2, 1, 3, 0][k], flip: true, eyes: 0, asleep: 0.02, at: 0, seed: 21 + k, row: true });
     // 5. the golems' shaft (its top is there when the picture arrives), and what it passes
     job(along(P2a, 11), 34.9, 35.0, M.EMPTY);
     job(along(P2b, 11), 35.2, 41.6, M.EMPTY, { rubble: 0.012, dust: 0.02, id: 'shaft2' });
@@ -206,16 +207,17 @@ const KIntro = (() => {
       if (!S.first) { S.day = 1; for (let k = 0; k < 5; k++) digger(318 - k * 15 - (k % 2) * 4, FLOOR - 1, { came: k }); S.first = S.diggers[0]; }
       const j = S.jobs.find(q => q.id === 'way'), fx = j.front ? Math.max(326, j.front[0]) : 326;
       for (const d of S.diggers) if (d.came != null) {
-        const x0 = 318 - d.came * 15 - (d.came % 2) * 4 - 150, stand = 318 - d.came * 15 - (d.came % 2) * 4;
-        if (t < 1.9) { d.x = lerp(x0, stand, span(t, -0.4, 1.9)); d.vx = 1; } else if (t < 3.6) { d.x = stand; d.vx = 0; } else { const tx = Math.max(stand, fx - 12 - d.came * 13); d.vx = tx > d.x + 0.5 ? 1 : 0; d.x = Math.min(tx, d.x + 150 * dt); }
+        const x0 = 318 - d.came * 15 - (d.came % 2) * 4 - 290, stand = 318 - d.came * 15 - (d.came % 2) * 4;
+        if (t < 1.9) { d.x = lerp(x0, stand, span(t, -1.9, 1.9)); d.vx = 1; } else if (t < 3.6) { d.x = stand; d.vx = 0; } else { const tx = Math.max(stand, fx - 12 - d.came * 13); d.vx = tx > d.x + 0.5 ? 1 : 0; d.x = Math.min(tx, d.x + 150 * dt); }
         let y = FLOOR + 8; while (y > FLOOR - 28 && w.solid(Math.round(d.x), y - 1)) y--; d.y = y;   // the ground under its feet (not the roof of the way in)
       }
       for (const [k, st] of [[0, 2.0], [1, 2.5], [2, 3.0], [3, 3.4]]) at(st, 'pick' + k, () => { S.first.swing = 0.22; sound('pick', 0.9); flash(330, FLOOR - 9, 10, [255, 220, 150], 0.18); burst(330, FLOOR - 9, 7, [255, 214, 150], 50, 0.3); });
-      S.cam.x = lerp(286, 556, ease(span(t, 3.7, 5.6))); S.cam.y = lerp(146, 160, ease(span(t, 3.7, 5.6))); S.black = 1 - ease(span(t, 0.1, 1.0));
+      S.cam.x = lerp(286, 556, ease(span(t, 3.7, 5.6))); S.cam.y = lerp(146, 160, ease(span(t, 3.7, 5.6))); S.black = 1 - ease(span(t, 0.1 - PRE, 1.3 - PRE));
+      for (const [k, st] of [[0, -3.9], [1, -2.3], [2, -0.8], [3, 0.9]]) at(st, 'wind' + k, () => sound('whoosh', 0.35, k % 2 ? 0.5 : -0.5));
       const beat = Math.floor(t * 6); if (beat !== S.beat && t > 3.6) { S.beat = beat; sound('pick', 0.3, 0.3); }
     }
     // snow, wherever the outside is in the picture
-    if (!S.real && S.cam.x < 640 && S.cam.y < 320 && S.parts.length < 420) for (let k = 0; k < 2; k++) { const x = Math.random() * 400, y = S.cam.y - 130; if (x < FACE(y) - 6) S.parts.push({ x, y, vx: -8 + Math.random() * 10, vy: 26 + Math.random() * 22, mat: -1, color: [226, 232, 246], life: 9, g: 0, snow: true }); }
+    if (!S.real && S.cam.x < 640 && S.cam.y < 320 && S.parts.length < 420) for (let k = 0; k < (t < 0 ? 5 : 2); k++) { const x = Math.random() * 400, y = S.cam.y - 130 + (S.parts.length < 60 ? Math.random() * 180 : 0); if (x < FACE(y) - 6) S.parts.push({ x, y, vx: (t < 0 ? -34 : -8) + Math.random() * 10, vy: 26 + Math.random() * 22, mat: -1, color: [226, 232, 246], life: 9, g: 0, snow: true }); }
     // ----- 1. a hundred years in a few seconds -----
     if (t >= 5.6 && t < 12.6) {
       at(5.6, 'in', () => { S.day = 0.35;   // the five who came go on about their work: no one vanishes
@@ -290,7 +292,7 @@ const KIntro = (() => {
     // ----- 5. they did not tire -----
     if (t >= 35.05 && t < 42.2) {
       at(35.05, 'cut5', () => { S.o.R.motes.length = 0; for (const d of S.diggers) d.gone = true; S.king.hide = true; S.golems = S.golems.filter(g => g.row);
-        for (let k = 0; k < 3; k++) S.golems.push({ x: SHAFT2 + [0, -5, 5][k], y: 0, skin: [0, 3, 1][k], flip: k === 1, eyes: 1, at: 1, asleep: 0, dig: true, up: k * 26, seed: 31 + k }); });
+        for (let k = 0; k < 3; k++) S.golems.push({ x: SHAFT2 + [0, -5, 5][k], y: 0, skin: [0, 2, 3][k], flip: k === 1, eyes: 1, at: 1, asleep: 0, dig: true, up: k * 26, seed: 31 + k }); });
       const f2 = span(t, 35.2, 41.6), fr = pathAt(P2b, f2 - 0.012), fy = fr.y;
       for (const g of S.golems) if (g.dig) { const q = pathAt(P2b, f2 - 0.012 - g.up / 660); g.x = q.x; g.y = q.y + 9; g.flip = pathAt(P2b, f2 - g.up / 660).x < q.x; }
       S.cam.x = SHAFT2 + 46; S.cam.y = Math.min(1320, fy) - 22;
@@ -394,10 +396,20 @@ const KIntro = (() => {
     const Wd = rows[0].length, ox = Math.round(x - R.cam.x) - (Wd >> 1), oy = Math.round(y - R.cam.y) - rows.length;
     for (let j = 0; j < rows.length; j++) for (let i = 0; i < Wd; i++) { const c = pal[rows[j][i]]; if (c) R.plot(ox + (flip ? Wd - 1 - i : i), oy + j, c[0] * dim, c[1] * dim, c[2] * dim); }
   }
+  // the wood outside: pines under snow and a few bare trunks, standing on whatever the ground is there
+  const PINE = ['.....w.....', '....wgw....', '....ggg....', '...wgggw...', '...ggggg...', '..wgggggw..', '..ggggggg..', '.wgggggggw.', '.ggggggggg.', 'wgggggggggw', '....ttt....', '....ttt....'];
+  const BARE = ['..t...t..', '.t.t.t...', '..tt.t..t', '...ttt.t.', '....tttt.', '....tt...', '....tt...', '....tt...', '....tt...'];
+  const TREES = [[18, 2, 0], [44, 1, 1], [66, 2, 0], [96, 1, 0], [118, 2, 1], [146, 1, 0], [168, 2, 0], [196, 1, 1], [222, 1, 0], [250, 2, 0], [276, 1, 0]];
+  function trees(R) {
+    if (S.real || S.cam.x > 640 || S.cam.y > 330) return;
+    const C = { g: [30, 58, 56], w: [206, 216, 234], t: [64, 48, 46] };
+    for (const [x, sc, kind] of TREES) { let y = FLOOR - 20; while (y < FLOOR + 6 && !S.set.solid(x, y)) y++;
+      const rows = kind ? BARE : PINE, Wd = rows[0].length, ox = x - R.cam.x - ((Wd * sc) >> 1), oy = y - R.cam.y - rows.length * sc;
+      for (let j = 0; j < rows.length; j++) for (let i = 0; i < Wd; i++) { const c = C[rows[j][i]]; if (c) for (let a = 0; a < sc; a++) for (let b = 0; b < sc; b++) R.plot(ox + i * sc + a, oy + j * sc + b, c[0], c[1], c[2]); } }
+  }
   function actors(R) {
-    const t = S.t;
+    const t = S.t; trees(R);
     for (const s of S.specks) { const q = speck(s); if (!q || s.lit <= 0.05) continue;
-      if (s.shaft) { R.plot(q.x - R.cam.x, q.y - 1 - R.cam.y, 60, 50, 60); R.plot(q.x - R.cam.x, q.y - 2 - R.cam.y, 255, 214, 130, s.lit); continue; }
       const hood = s.hood || HOODS[0]; plotRows(R, DIGGER[Math.floor(t * 12 + s.sp * 9) & 1], { k: [22, 18, 28], h: hood, f: [226, 178, 146], e: [40, 30, 40], c: hood.map(v => v * 0.72), l: [255, 214, 130], L: [255, 170, 80] }, q.x, q.y + 1, q.dir < 0); }
     for (const d of S.diggers) {
       if (d.gone) continue;
@@ -429,7 +441,7 @@ const KIntro = (() => {
   }
   function speck(s) {
     const t = S.t;
-    if (s.shaft) return s.y > FLOOR - 30 ? { x: s.x, y: s.y } : null;
+    if (s.shaft) return s.y > FLOOR - 30 ? { x: s.x, y: s.y, dir: s.off & 16 ? -1 : 1 } : null;
     if (t < s.at) return null;
     const tr = S.tracks[s.tr]; let len = 0; const seg = []; for (let i = 1; i < tr.length; i++) { const d = Math.hypot(tr[i][0] - tr[i - 1][0], tr[i][1] - tr[i - 1][1]); seg.push(d); len += d; }
     let f = (s.ph + (t - s.at) * s.sp * 40 / len) % 2; const dir0 = f > 1 ? -1 : 1; if (f > 1) f = 2 - f;
@@ -496,7 +508,7 @@ const KIntro = (() => {
   // Reduced motion: the words alone, one after another over the dark, then the hall.
   function still(dt) {
     S.t += dt;
-    const lines = LINES.filter(L => L[3] !== 'els'), k = Math.floor(S.t / 2.6), line = $('inLine');
+    const lines = LINES.filter(L => L[3] !== 'els'), k = Math.floor((S.t + PRE) / 2.6), line = $('inLine');
     if (k >= lines.length) return finish();
     if (k !== S.line) { S.line = k; line.className = 'in-line ' + (lines[k][3] || ''); line.textContent = lines[k][2]; }
     line.style.opacity = '1'; $('inBlack').style.opacity = '1';
