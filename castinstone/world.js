@@ -118,15 +118,22 @@ const KWorld = (() => {
       const { w, h, mat } = this, W = World.STONE_HALF;
       const set = (x, y, m) => { if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) return; const i = y * w + x; if (mat[i] === m) return; if (live) { this.put(i, m); this.wakeAt(x, y); } else mat[i] = m; this.life[i] = 0; };
       for (const l of this.lodestones) {
-        for (let y = l.y - 46; y <= l.y + 16; y++) for (let x = l.x - W - 10; x <= l.x + W + 10; x++) { const m = this.get(x, y); if (m === M.MAGMA || m === M.ACID || m === M.OIL || m === M.GAS) set(x, y, M.ROCK); else if (m === M.WATER) set(x, y, M.EARTH); }
+        for (let y = l.y - 72; y <= l.y + 50; y++) for (let x = l.x - W - 24; x <= l.x + W + 24; x++) { const m = this.get(x, y); if (m === M.MAGMA || m === M.ACID || m === M.OIL || m === M.GAS) set(x, y, M.ROCK); else if (m === M.WATER) set(x, y, M.EARTH); }
         // a pavilion the diggers built: a paved floor with a step at each end, a raised plinth under the stone, a stone
         // roof with a stepped gable, and two piers under the floor that go down to solid ground (through a lake if need be)
         const RH = 31, RW = 31;   // the roof: how high above the floor, and half its width
-        for (let dx = -W + 1; dx <= W - 1; dx++) for (let dy = 1; dy < RH; dy++) set(l.x + dx, l.y - dy, M.EMPTY);                       // room to stand
+        // v1.21: it stands in a hall of its own, so it never plugs the tunnel it was built in (Jaisah: "it completely blocks
+        // the path"): open air for 14 beyond each end of the floor and 14 above the roof. And where the cave went on
+        // downwards past it, a way down beside the floor, on the side that had more open below.
+        const HM = 14, HT = RH + 6 + HM, below = [0, 0];
+        for (let dy = 6; dy <= 44; dy++) for (let dx = -W - HM; dx <= W + HM; dx++) if (this.get(l.x + dx, l.y + dy) === M.EMPTY) below[dx < 0 ? 0 : 1]++;
+        for (let dx = -W - HM; dx <= W + HM; dx++) { const f = Math.abs(dx) / (W + HM), top = Math.round(HT * (1 - 0.3 * f * f * f)); for (let dy = 1; dy <= top; dy++) set(l.x + dx, l.y - dy, M.EMPTY); }
+        if (below[0] + below[1] > 80) { const s = below[1] >= below[0] ? 1 : -1; for (let dx = W + 2; dx <= W + HM; dx++) for (let dy = 0; dy <= 44; dy++) { const x = l.x + s * dx, y = l.y + dy; if (dy > 8 && this.get(x, y) === M.EMPTY && this.get(x, y + 3) === M.EMPTY) break; set(x, y, M.EMPTY); } }
         for (let dy = 0; dy <= 4; dy++) for (let dx = -W; dx <= W; dx++) { if (dy === 0 && Math.abs(dx) > W - 3) continue; set(l.x + dx, l.y + dy, M.SLAB); }   // the floor, a step down at each end
         for (let dy = 0; dy <= 6; dy++) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) if (dy <= 4 - k * 2) set(l.x + s * (W - 12 - k) , l.y + 5 + dy, M.SLAB), set(l.x + s * (W - 4 + k), l.y + 5 + dy, M.SLAB);   // brackets beside the piers
         for (const s of [-1, 1]) for (let px = W - 11; px <= W - 5; px++) { const x = l.x + s * px; for (let y = l.y + 7, n = 0; n < 150 && y < h - 6; y++, n++) { const m = this.get(x, y); if ((m === M.DIRT || m === M.ROCK || m === M.BRICK) && n > 3 && this.solid(x, y + 2)) { set(x, y, M.SLAB); set(x, y + 1, M.SLAB); break; } set(x, y, M.SLAB); } }
         for (let dx = -RW; dx <= RW; dx++) { const a = Math.abs(dx); for (let dy = RH; dy <= RH + 2; dy++) set(l.x + dx, l.y - dy, M.SLAB); if (a <= RW - 7) set(l.x + dx, l.y - RH - 3, M.SLAB); if (a <= RW - 14) set(l.x + dx, l.y - RH - 4, M.SLAB); if (a <= RW - 21) set(l.x + dx, l.y - RH - 5, M.SLAB); }
+        this.cleanup(l.x - W - HM - 8, l.y - HT - 12, l.x + W + HM + 8, l.y + 52, M.EMPTY);   // loose bits the digging left
         if (live) continue;
         // a relic cache that lay where the platform now is sits on it instead
         for (const c of this.caches) if (Math.abs(c.x - l.x) <= W && c.y > l.y - 38 && c.y <= l.y + 11) c.y = l.y;
