@@ -131,13 +131,20 @@ const KWorld = (() => {
         if (below[0] + below[1] > 80) { const s = below[1] >= below[0] ? 1 : -1; for (let dx = W + 2; dx <= W + HM; dx++) for (let dy = 0; dy <= 44; dy++) { const x = l.x + s * dx, y = l.y + dy; if (dy > 8 && this.get(x, y) === M.EMPTY && this.get(x, y + 3) === M.EMPTY) break; set(x, y, M.EMPTY); } }
         for (let dy = 0; dy <= 4; dy++) for (let dx = -W; dx <= W; dx++) { if (dy === 0 && Math.abs(dx) > W - 3) continue; set(l.x + dx, l.y + dy, M.SLAB); }   // the floor, a step down at each end
         for (let dy = 0; dy <= 6; dy++) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) if (dy <= 4 - k * 2) set(l.x + s * (W - 12 - k) , l.y + 5 + dy, M.SLAB), set(l.x + s * (W - 4 + k), l.y + 5 + dy, M.SLAB);   // brackets beside the piers
-        for (const s of [-1, 1]) for (let px = W - 11; px <= W - 5; px++) { const x = l.x + s * px; for (let y = l.y + 7, n = 0; n < 150 && y < h - 6; y++, n++) { const m = this.get(x, y); if ((m === M.DIRT || m === M.ROCK || m === M.BRICK) && n > 3 && this.solid(x, y + 2)) { set(x, y, M.SLAB); set(x, y + 1, M.SLAB); break; } set(x, y, M.SLAB); } }
+        // v1.24: the two piers under the floor are drawn only, like the columns above it (Jaisah: a creature was shut in
+        // between them, and a golem should be able to walk past). Solid ones from an earlier version are taken out.
+        const piers = [];
+        for (const s of [-1, 1]) { let foot = l.y + 7;
+          for (let px = W - 11; px <= W - 5; px++) { const x = l.x + s * px; for (let y = l.y + 10; y < h - 6 && this.get(x, y) === M.SLAB; y++) set(x, y, M.EMPTY); }
+          const cx = l.x + s * (W - 8); for (let n = 0; n < 150 && foot < h - 6; foot++, n++) { const m = this.get(cx, foot); if ((m === M.DIRT || m === M.ROCK || m === M.BRICK) && n > 3 && this.solid(cx, foot + 2)) break; }
+          piers.push({ kind: 'column', x: cx - 3, y0: l.y + 5, y1: foot + 1, w: 7, cap: false }); }
         for (let dx = -RW; dx <= RW; dx++) { const a = Math.abs(dx); for (let dy = RH; dy <= RH + 2; dy++) set(l.x + dx, l.y - dy, M.SLAB); if (a <= RW - 7) set(l.x + dx, l.y - RH - 3, M.SLAB); if (a <= RW - 14) set(l.x + dx, l.y - RH - 4, M.SLAB); if (a <= RW - 21) set(l.x + dx, l.y - RH - 5, M.SLAB); }
         this.cleanup(l.x - W - HM - 8, l.y - HT - 12, l.x + W + HM + 8, l.y + 52, M.EMPTY);   // loose bits the digging left
         if (live) continue;
         // a relic cache that lay where the platform now is sits on it instead
         for (const c of this.caches) if (Math.abs(c.x - l.x) <= W && c.y > l.y - 38 && c.y <= l.y + 11) c.y = l.y;
         // four columns hold the roof up (drawn behind, as all columns are), with a lamp hung between each pair
+        this.decor.push(...piers);
         for (const s of [-1, 1]) { for (const px of [RW - 4, 13]) this.decor.push({ kind: 'column', x: l.x + s * px - 3, y0: l.y - RH + 1, y1: l.y - 1, w: 7, cap: true }); this.decor.push({ kind: 'lamp', x: l.x + s * 20, y: l.y - RH + 6 }); }
       }
     }
