@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0d0a14">
 <meta name="description" content="Cast in Stone: a golem of living rock in a cave of falling sand. Fire, water, earth, lightning. And stone. A browser game in beta, by JZA Applications.">
 <link rel="canonical" href="https://jza.app/castinstone/">
-<title>Cast in Stone | Beta · v1.18</title>
+<title>Cast in Stone | Beta · v1.19</title>
 <!-- added to a phone's home screen: the icon, a short name, and no browser bars -->
 <link rel="icon" type="image/png" href="icon-180.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -14,7 +14,7 @@
 <!-- v0.87: set up like MORPHOS, which sizes correctly on Jaisah's iPad: no web-app manifest and no status bar or
      full-screen settings. Those put iPadOS in a mode whose reported screen size is wrong (a strip along the bottom
      in v0.82, the page wider and taller than the screen in v0.86). -->
-<link rel="stylesheet" href="style.css?v=1.18">
+<link rel="stylesheet" href="style.css?v=1.19">
 </head>
 <body data-mode="start">
 
@@ -95,7 +95,7 @@
       <button type="button" class="ts-item ts-go" id="tsGo">Begin</button>
       <p class="ts-save" id="tsSave"></p>
       <button type="button" class="ts-item" id="tsNew" hidden>New game</button>
-      <button type="button" class="ts-item" data-open="game">Your golem</button>
+      <button type="button" class="ts-item" data-open="game">Journey</button>
       <button type="button" class="ts-item" data-open="book">Spell book</button>
       <button type="button" class="ts-item" data-open="controls">Controls</button>
       <button type="button" class="ts-item" data-open="coop">Co-op</button>
@@ -118,7 +118,7 @@
         <h1 id="panelTitle" class="logo">CAST <span>IN</span> STONE</h1>
       </div>
       <nav class="tabs" role="tablist" id="panelTabs">
-        <button type="button" class="tab" role="tab" data-tab="game" data-icon="golem"><span>Golem</span></button>
+        <button type="button" class="tab" role="tab" data-tab="game" data-icon="golem"><span>Journey</span></button>
         <button type="button" class="tab" role="tab" data-tab="book" data-icon="book"><span>Spell book</span></button>
         <button type="button" class="tab" role="tab" data-tab="controls" data-icon="keys"><span>Controls</span></button>
         <button type="button" class="tab" role="tab" data-tab="coop" data-icon="crown"><span>Co-op</span></button>
@@ -135,9 +135,9 @@
           <div><b>The cave is beaten</b><span>Below it, the stone goes on. Your golem keeps everything it carries.</span></div>
           <button type="button" class="btn primary" id="btnDeeper">Descend to the next cave</button>
         </div>
-        <h2 class="rule first" id="journeyTitle"><span>Your journey</span></h2>
+        <h2 class="rule first" id="journeyTitle"><span>This cave</span></h2>
         <div class="journey" id="journey"></div>
-        <h2 class="rule"><span>Your golem</span></h2>
+        <h2 class="rule"><span>Your golem's look</span></h2>
         <div class="golems" id="golems" role="radiogroup" aria-label="Your golem"></div>
       </div>
 
@@ -299,19 +299,19 @@
 <button type="button" class="update-banner" id="updateBanner" hidden></button>
 <noscript><p class="noscript">Cast in Stone needs JavaScript.</p></noscript>
 
-<script src="dmath.js?v=1.18"></script>
-<script src="data.js?v=1.18"></script>
-<script src="recipe.js?v=1.18"></script>
-<script src="world.js?v=1.18"></script>
-<script src="audio.js?v=1.18"></script>
-<script src="input.js?v=1.18"></script>
-<script src="game.js?v=1.18"></script>
-<script src="save.js?v=1.18"></script>
-<script src="render.js?v=1.18"></script>
-<script src="loot.js?v=1.18"></script>
-<script src="net.js?v=1.18"></script>
-<script src="touch.js?v=1.18"></script>
-<script src="intro.js?v=1.18"></script>
-<script src="main.js?v=1.18"></script>
+<script src="dmath.js?v=1.19"></script>
+<script src="data.js?v=1.19"></script>
+<script src="recipe.js?v=1.19"></script>
+<script src="world.js?v=1.19"></script>
+<script src="audio.js?v=1.19"></script>
+<script src="input.js?v=1.19"></script>
+<script src="game.js?v=1.19"></script>
+<script src="save.js?v=1.19"></script>
+<script src="render.js?v=1.19"></script>
+<script src="loot.js?v=1.19"></script>
+<script src="net.js?v=1.19"></script>
+<script src="touch.js?v=1.19"></script>
+<script src="intro.js?v=1.19"></script>
+<script src="main.js?v=1.19"></script>
 </body>
 </html>

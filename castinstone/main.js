@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.18';
+  const VERSION = 'v1.19';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -218,7 +218,7 @@
       $(dev === 'kbm' ? 'keysKbm' : 'keysPad').innerHTML = BIND_GROUPS[dev].map(([ic, title, rows]) => `<div class="keycard"><h3>${KIcon(ic)}${title}</h3>` + rows.map(([act, text]) => {
         const waiting = cap && cap.dev === dev && cap.action === act, col = elements[act] ? ` style="--c:${elements[act].css}"` : '';
         return `<div class="keyrow"><span>${text}</span><button type="button" class="rebind${waiting ? ' waiting' : ''}" data-dev="${dev}" data-act="${act}" aria-label="${text}: ${KInput.label(dev, act)}. Change"><kbd${col}>${waiting ? 'Press…' : KInput.label(dev, act)}</kbd></button></div>`;
-      }).join('') + '</div>').join('') + `<div class="bind-foot"><p class="note">${BIND_NOTE[dev]}</p><button type="button" class="btn ghost small" data-reset="${dev}">Back to the usual ${dev === 'kbm' ? 'keys' : 'buttons'}</button></div>`;
+      }).join('') + '</div>').join('') + `<div class="bind-foot"><p class="note">${BIND_NOTE[dev]}</p><button type="button" class="btn ghost small" data-reset="${dev}">Restore Defaults</button></div>`;
     }
     $('keysTouch').innerHTML = TOUCH_CARD.map(([ic, title, rows]) => `<div class="keycard"><h3>${KIcon(ic)}${title}</h3>` + rows.map(([k, t]) => `<div class="keyrow"><span class="k">${k}</span><span>${t}</span></div>`).join('') + '</div>').join('');
   }
@@ -255,7 +255,8 @@
     b.type = 'button'; b.className = 'golem'; b.setAttribute('role', 'radio');
     const c = document.createElement('canvas');
     KRender.preview(c, i, ['fire', 'water']);
-    c.style.width = (c.width * 4) + 'px'; c.style.height = (c.height * 4) + 'px';
+    c.style.width = (c.width * 2) + 'px'; c.style.height = (c.height * 2) + 'px';   // v1.19: a small row of looks (the page is the journey)
+    b.title = g.desc || '';
     b.append(c, Object.assign(document.createElement('span'), { textContent: g.name }), Object.assign(document.createElement('small'), { textContent: g.desc || '' }));
     b.addEventListener('click', () => pickGolem(i));
     $('golems').appendChild(b);
@@ -338,7 +339,7 @@
     $('panelLede').hidden = started;
     // the journey: what there is to find in this cave, and what it has given you
     const w = game.world, B = game.boons(), champs = game.enemies.filter(e => e.champion);
-    const tile = (icon, n, of, name, note) => `<div class="jt${n >= of ? ' done' : ''}">${KIcon(icon)}<b>${n}<small> of ${of}</small></b><span>${name}</span><i>${note}</i></div>`;
+    const tile = (icon, n, of, name, note) => `<div class="jt${n >= of ? ' done' : ''}" style="--p:${of ? Math.round(100 * Math.min(1, n / of)) : 0}%">${KIcon(icon)}<b>${n}<small> of ${of}</small></b><span>${name}</span><i>${note}</i></div>`;
     $('journeyTitle').hidden = $('journey').hidden = !started;
     if (started) $('journey').innerHTML =
       tile('stone', game.found.size, w.lodestones.length, 'Lodestones', 'Rest, travel') +

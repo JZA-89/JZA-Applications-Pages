@@ -780,3 +780,19 @@ body[data-device="touch"] .switch { width: 60px; height: 36px; } body[data-devic
 body[data-device="touch"][data-mode="play"] .saved-mark { top: calc(var(--vy, 0px) + max(10px, env(safe-area-inset-top)) + var(--u) * 62px); transform: translate(-100%, 0); }
 /* v1.18: the pages' tabs are wider now (capitals): their words give way to icons a little sooner */
 @media (max-width: 1280px) { #panelWrap .tab span { display: none; } #panelWrap .tab[aria-selected="true"] span { display: inline; } }
+
+/* ---------- v1.19: the Journey page: what the cave holds, large; the golem's look, a small row ---------- */
+#viewGame .journey { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#viewGame .jt { position: relative; justify-items: start; text-align: left; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 3px; padding: 16px 18px 20px; overflow: hidden; }
+#viewGame .jt svg { grid-row: 1 / 4; align-self: center; width: 38px; height: 38px; }
+#viewGame .jt b { font-size: 34px; } #viewGame .jt b small { font-size: 13px; }
+#viewGame .jt span { font-size: 15px; letter-spacing: .06em; color: var(--ink); }
+#viewGame .jt i { font-size: 12.5px; }
+#viewGame .jt::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #ffffff10; }
+#viewGame .jt::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--p, 0%); background: linear-gradient(90deg, var(--gold-deep), var(--gold)); }
+#viewGame .golems { grid-template-columns: repeat(4, minmax(0, 150px)); gap: 8px; }
+#viewGame .golem { grid-template-columns: auto 1fr; grid-template-rows: auto; align-items: center; justify-items: start; gap: 10px; padding: 8px 12px; min-height: 48px; }
+#viewGame .golem small { display: none; }
+#viewGame .golem span { font-size: 13px; }
+@media (max-width: 760px) { #viewGame .journey { grid-template-columns: repeat(2, 1fr); gap: 8px; } #viewGame .jt { padding: 12px 12px 16px; column-gap: 10px; } #viewGame .jt svg { width: 28px; height: 28px; } #viewGame .jt b { font-size: 26px; }
+  #viewGame .golems { grid-template-columns: repeat(2, 1fr); } #viewGame .golem canvas { width: auto !important; height: auto !important; grid-row: auto; } }
