@@ -3565,6 +3565,30 @@ const KGame = (() => {
       return false;
     }
 
+    // v1.20 (Jaisah: "I still get stuck just from some stupid little bit of dirt touching the tip of my head"): when the
+    // only thing stopping a golem's step, on the level or up a step of one to three, is a little soft ground against the
+    // top of its body (dirt, loose earth, mud or moss; at most 14 cells, in its top five rows), that ground crumbles and
+    // the golem goes on. Rock, brick and anything lower down still stop it (walking into those is digging, as before).
+    headClear(a, sx) {
+      const w = this.world;
+      for (let k = 0; k <= 3; k++) {
+        const x = a.x + sx, y = a.y - k, x0 = Math.floor(x - a.w / 2), x1 = Math.floor(x + a.w / 2 - 0.001), y0 = Math.floor(y - a.h), y1 = Math.floor(y - 0.001);
+        const cells = []; let ok = true;
+        for (let cy = y0; cy <= y1 && ok; cy++) for (let cx = x0; cx <= x1; cx++) {
+          const m = w.get(cx, cy); if (!SOLID[m]) continue;
+          if (cy > y0 + 4 || !(m === M.DIRT || m === M.EARTH || m === M.MUD || m === M.MOSS) || cells.length >= 28) { ok = false; break; }
+          cells.push(cx, cy);
+        }
+        if (!ok || !cells.length) continue;
+        for (let i = 0; i < cells.length; i += 2) w.set(cells[i], cells[i + 1], M.EMPTY);
+        this.burst(cells[0] + 0.5, cells[1] + 0.5, 4, [[176, 132, 120], [132, 84, 100]], 40);
+        w.cleanup(x0 - 3, y0 - 4, x1 + 3, y0 + 6);
+        a.x += sx; a.y -= k;
+        return true;
+      }
+      return false;
+    }
+
     unstick(a) {
       if (!this.collides(a, a.x, a.y)) return;
       for (let k = 1; k <= 5; k++) if (!this.collides(a, a.x, a.y - k)) { a.y -= k; return; }
@@ -3672,6 +3696,7 @@ const KGame = (() => {
             let up = 0;
             for (let k = 1; k <= 3; k++) if (!this.collides(a, a.x + sx, a.y - k)) { up = k; break; }
             if (up && a.vy >= -40) { a.x += sx; a.y -= up; }
+            else if (a.kind === 'player' && this.headClear(a, sx)) a.vx *= 0.9;   // a little dirt against its head crumbles
             else if (a.kind === 'player' && this.plough(a, Math.sign(sx))) a.vx *= 0.8;   // loose earth gives way
             else { if (a.kind === 'player') a.pushDir = Math.sign(sx); a.vx = a.kind === 'dummy' ? -a.vx * 0.3 : 0; if (a.dashT > 0) a.dashVX = 0; }
           }

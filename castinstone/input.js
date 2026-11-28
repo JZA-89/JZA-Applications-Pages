@@ -133,6 +133,7 @@ const KInput = (() => {
       }
       if (act || ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Tab'].includes(code)) e.preventDefault();
       if (e.repeat) return;
+      if (e.metaKey && !/^(Meta|Shift|Control|Alt)/.test(code)) return;   // v1.20: with Command held a Mac never reports this key's release
       keys.add(code);
       if (act && KData.elements[act]) events.push({ type: 'load', el: act });
       else if (!act && keyToEl[code]) events.push({ type: 'load', el: keyToEl[code] });   // 1 to 4 also add the elements, unless given another job
@@ -143,7 +144,15 @@ const KInput = (() => {
       else if (act === 'book') hooks.onHelp && hooks.onHelp();
       else if (act === 'map') hooks.onMap && hooks.onMap();
     }, true);
-    addEventListener('keyup', e => keys.delete(norm(e.code)));
+    addEventListener('keyup', e => { keys.delete(norm(e.code)); if (/^Meta/.test(e.code)) keys.clear(); stale(e); });
+    // v1.20: a key whose release never arrived stayed "held" for good. A screenshot shortcut does it (Win+Shift+S, or
+    // Command+Shift+4: the release goes to the screenshot tool), and Shift is the Move key: with Move held every element
+    // typed began a new recipe (Jaisah: "every new element I add just replaces the other"). Every key and mouse event
+    // says which of Shift, Control, Alt and Command are really down, so a stale one is dropped at the next of them.
+    const stale = e => { if (e.shiftKey === false) keys.delete('ShiftLeft'); if (e.ctrlKey === false) { keys.delete('ControlLeft'); keys.delete('ControlRight'); } if (e.altKey === false) { keys.delete('AltLeft'); keys.delete('AltRight'); } if (e.metaKey === false) { keys.delete('MetaLeft'); keys.delete('MetaRight'); } };
+    addEventListener('keydown', stale, true);
+    document.addEventListener('visibilitychange', () => { keys.clear(); mouse.b.fill(false); });
+    addEventListener('focus', () => { keys.clear(); mouse.b.fill(false); });
     addEventListener('blur', () => { keys.clear(); mouse.b.fill(false); });
     // The mouse buttons are read from the browser's own record of what is held
     // (event.buttons), on every press, release and movement. Counting presses
@@ -159,6 +168,7 @@ const KInput = (() => {
     let lastX = null, lastY = null;
     addEventListener('pointermove', e => {
       if (e.pointerType !== 'mouse') return;
+      stale(e);
       const moved = lastX === null || Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY) >= 3;
       if (moved) { lastX = e.clientX; lastY = e.clientY; setDevice('kbm'); }
       if (device !== 'kbm') return;
