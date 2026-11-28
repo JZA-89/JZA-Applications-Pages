@@ -16,6 +16,7 @@ const KData = (() => {
     EMPTY: 0, ROCK: 1, DIRT: 2, EARTH: 3, WATER: 4, STEAM: 5, FIRE: 6, MUD: 7, MAGMA: 8, MOSS: 9, CRYSTAL: 10,
     WOOD: 11, OIL: 12, GAS: 13, ICE: 14, COAL: 15, EMBER: 16, ACID: 17,   // v0.64
     BRICK: 18,   // v0.67
+    SLAB: 19,    // v1.18: the dressed stone a Lodestone stands on
   };
 
   const materials = [];
@@ -59,6 +60,8 @@ const KData = (() => {
   materials[M.ACID] = { desc: 'Eats dirt, earth, wood and lichen, and burns on touch. Water thins it away.', name: 'Acid', state: 'liquid', density: 4, flow: 4, glow: true, alpha: 0.85,
     colors: [[150, 232, 60], [170, 244, 80], [130, 214, 50]] };
 
+  materials[M.SLAB] = { desc: 'The dressed stone a Lodestone stands on. Unbreakable.', name: 'Lodestone footing', state: 'static', solid: true, hard: true, density: 99,
+    colors: [[112, 110, 130], [102, 100, 120], [122, 120, 140], [96, 94, 114]] };
   materials[M.BRICK] = { desc: 'Old masonry. Hands cannot dig it; blasts and digging spells break it.', name: 'Brick', state: 'static', solid: true, density: 99,
     colors: [[150, 136, 114], [138, 124, 104], [162, 148, 122], [126, 114, 98]] };
 

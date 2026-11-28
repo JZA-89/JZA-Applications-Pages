@@ -840,6 +840,11 @@ const KRender = (() => {
           const row = (wy / 3) | 0, off = (row & 1) * 4, bcol = ((wx + off) >> 3), v = pal[m];
           c = v[(hash(bcol, row, 93) * v.length) | 0][dd === 1 && e === 1 ? 1 : 0];
           if (wy % 3 === 0 || ((wx + off) & 7) === 0 || hash(wx, wy, 94) < 0.07) c = dark(c);
+        } else if (m === M.SLAB) {
+          // a Lodestone's footing: big dressed blocks, four cells high and twelve long, a pale worn top edge
+          const row = (wy >> 2), off = (row & 1) * 6, bcol = Math.floor((wx + off) / 12), v = pal[m];
+          c = v[(hash(bcol, row, 95) * v.length) | 0][dd === 1 && e === 1 ? 1 : 0];
+          if ((wy & 3) === 0 || (wx + off) % 12 === 0) c = dark(c);
         } else if (m === M.ROCK) {
           const base = C.rock[li]; c = e === 1 ? lit(base) : e === 2 ? dark(base) : base;
         } else if (m === M.WOOD) {
@@ -878,18 +883,27 @@ const KRender = (() => {
       const out = { golems: [], root: [] }, H = world.hall, l = world.lodestones && world.lodestones[0];
       if (H && l) {
         let k = 0;
-        const taken = [[world.spawn.x, 26], ...(world.dummySpots || []).map(d => [d.x, 16])];   // not where you wake, nor on the practice posts
-        for (const dx of [-30, 34, -56, 60, -82, 86, -108, 112]) { const x = Math.round(l.x + dx); if (x < H.x0 + 8 || x > H.x1 - 8 || taken.some(q => Math.abs(q[0] - x) < q[1])) continue;
-          out.golems.push({ x, y: H.floor, skin: (k * 3 + 1 + (world.seed & 3)) % SKINS.length, flip: dx > 0, seed: 11 + k++ }); }
+        const taken = [[world.spawn.x, 20], ...(world.dummySpots || []).map(d => [d.x, 12])];   // not where you wake, nor on the practice posts
+        // up to five, spread along the hall wherever there is room (clear of the stone, the waking place and the posts)
+        for (let x = H.x0 + 11; x <= H.x1 - 11 && out.golems.length < 5; x += 3) {
+          if (Math.abs(x - l.x) < 17 || taken.some(q => Math.abs(q[0] - x) < q[1]) || out.golems.some(q => Math.abs(q.x - x) < 25) || hash(x, world.seed, 321) < 0.45) continue;
+          out.golems.push({ x, y: H.floor, skin: (k * 3 + 1 + (world.seed & 3)) % SKINS.length, flip: x > l.x, seed: 11 + k++ }); }
         const roof = x => { let y = H.floor - 8; while (y > H.floor - 90 && !world.solid(x, y)) y--; return y + 1; };
         const x1 = H.x1 - 3, top = roof(Math.round(l.x));
         for (let x = x1; x > l.x; x--) out.root.push([x, roof(x), 1]);
         for (let y = top; y < l.y - 13; y++) out.root.push([Math.round(l.x + Math.sin(y * 0.35) * 1.3), y, 0]);
       }
+      // v1.18: at the other Lodestones, none, one or two more, left where they stopped (from the seed, so the same every time)
+      for (const s of (world.lodestones || []).slice(1)) {
+        const r = hash(s.id, world.seed, 317), n = r < 0.25 ? 0 : r < 0.7 ? 1 : 2;
+        for (let k = 0; k < n; k++) { const side = (hash(s.id, k, 318) < 0.5 ? -1 : 1) * (k ? -1 : 1), x = s.x + side * (17 + Math.floor(hash(s.id, k, 319) * 8));
+          let y = s.y - 10; while (y < s.y + 10 && !world.solid(x, y)) y++;
+          if (y < s.y + 10 && !world.solid(x, y - 1) && !world.solid(x, y - 16)) out.golems.push({ x, y, skin: Math.floor(hash(s.id, k, 320) * SKINS.length), flip: side > 0, seed: 40 + s.id * 2 + k }); }
+      }
       return world._story = out;
     }
     drawSleepers(game, opt) {
-      const world = game.world; if (!world.hall) return;
+      const world = game.world; if (!world.lodestones || !world.lodestones.length) return;
       const st = this.hallStory(world), sl = opt.sleep || { lichen: 1, root: 1 }, cx = this.cam.x, cy = this.cam.y;
       for (const g of st.golems) {
         const S = SKINS[g.skin]; if (g.x - cx < -24 || g.x - cx > V.w + 24 || !world.solid(g.x, g.y) || world.solid(g.x, g.y - 6)) continue;

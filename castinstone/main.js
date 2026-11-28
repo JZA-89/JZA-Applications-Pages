@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.17';
+  const VERSION = 'v1.18';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -399,10 +399,10 @@
   const resetMap = () => { game.reset(true); game.players[ME].skin = skin; acc = 0; mapTick = 0; save(); };
   // The opening (v1.16, intro.js) plays when a game with no save is begun, and from "Watch the story" in the Golem tab.
   // Never in co-op. It ends by handing over to play in the same picture.
-  function playIntro() {
+  function playIntro(replay) {   // replay: watched again in a game already going (its last scene is then shown at the hall)
     if (KNet.busy || KIntro.on) return;
     setMode('intro');
-    KIntro.start({ R, game, me: game.players[ME], reduced: reduced.matches, replay: began || hadSave, onDone: () => {
+    KIntro.start({ R, game, me: game.players[ME], reduced: reduced.matches, replay: !!replay, onDone: () => {
       try { localStorage.setItem('castinstone.intro', '1'); } catch (e) {}
       look.x = look.y = 0.5; resume();
       if (!toldPremise && !hadSave) { toldPremise = true; setTimeout(() => toast('Three champions hold the seals on the Emberwyrm. Find them.', 'big'), 2600); }
@@ -411,8 +411,8 @@
   // (the tests' browsers go straight to play unless the address asks for the opening: ?intro)
   const autoIntro = !navigator.webdriver || /[?&]intro\b/.test(location.search);
   const seenIntro = () => { try { return localStorage.getItem('castinstone.intro') === '1'; } catch (e) { return false; } };
-  $('btnGo').addEventListener('click', () => { const first = mode === 'start' && !hadSave && !began; KAudio.start(); if (first && autoIntro) return playIntro(); resume(); });
-  $('btnStory').addEventListener('click', () => { KAudio.start(); playIntro(); });
+  $('btnGo').addEventListener('click', () => { const first = mode === 'start' && !hadSave && !began; KAudio.start(); if (first && autoIntro) return playIntro(false); resume(); });
+  $('btnStory').addEventListener('click', () => { KAudio.start(); playIntro(began || hadSave); });
   // while it plays, any key, press or controller button asks to skip, and a second one skips
   for (const type of ['keydown', 'pointerdown']) addEventListener(type, e => { if (!KIntro.on) return; e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) KIntro.press(); }, { capture: true });
   for (const type of ['keyup', 'pointerup', 'click']) addEventListener(type, e => { if (KIntro.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true });
@@ -433,7 +433,7 @@
   function newGame() {
     game = new KGame.Game(randomSeed()); game.players[ME].skin = skin; window.cis.game = game;
     KSave.clear(); save(); acc = 0; mapTick = 0; toasts.length = 0; KAudio.start();
-    if (autoIntro && !seenIntro() && !KNet.busy) { began = false; return playIntro(); }   // a new game by someone who has never seen the opening
+    if (autoIntro && !KNet.busy) { began = false; return playIntro(false); }   // a new game opens with the story, every time (Jaisah)
     resume();
   }
   $('btnNewCave').addEventListener('click', () => {

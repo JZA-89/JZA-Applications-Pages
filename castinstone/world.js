@@ -109,6 +109,32 @@ const KWorld = (() => {
       this.generate();
     }
 
+    // v1.18: a Lodestone is a place (Jaisah: "a key location, a load and save point; it has to be able to support up to 4
+    // golems"). Each stands in the middle of a platform of dressed stone 73 wide that nothing can break, with clear air
+    // above it, and nothing that burns or eats within reach: magma, acid and oil round the site are turned to rock, water
+    // to earth. The last step of generation, so nothing reshapes it. `live`: on a cave already in play (a save from
+    // before this), where the cells go in through put() so they are drawn and saved.
+    stampStones(live) {
+      const { w, h, mat } = this, W = World.STONE_HALF;
+      const set = (x, y, m) => { if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) return; const i = y * w + x; if (mat[i] === m) return; if (live) { this.put(i, m); this.wakeAt(x, y); } else mat[i] = m; this.life[i] = 0; };
+      for (const l of this.lodestones) {
+        for (let y = l.y - 46; y <= l.y + 16; y++) for (let x = l.x - W - 10; x <= l.x + W + 10; x++) { const m = this.get(x, y); if (m === M.MAGMA || m === M.ACID || m === M.OIL || m === M.GAS) set(x, y, M.ROCK); else if (m === M.WATER) set(x, y, M.EARTH); }
+        // a pavilion the diggers built: a paved floor with a step at each end, a raised plinth under the stone, a stone
+        // roof with a stepped gable, and two piers under the floor that go down to solid ground (through a lake if need be)
+        const RH = 31, RW = 31;   // the roof: how high above the floor, and half its width
+        for (let dx = -W + 1; dx <= W - 1; dx++) for (let dy = 1; dy < RH; dy++) set(l.x + dx, l.y - dy, M.EMPTY);                       // room to stand
+        for (let dy = 0; dy <= 4; dy++) for (let dx = -W; dx <= W; dx++) { if (dy === 0 && Math.abs(dx) > W - 3) continue; set(l.x + dx, l.y + dy, M.SLAB); }   // the floor, a step down at each end
+        for (let dy = 0; dy <= 6; dy++) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) if (dy <= 4 - k * 2) set(l.x + s * (W - 12 - k) , l.y + 5 + dy, M.SLAB), set(l.x + s * (W - 4 + k), l.y + 5 + dy, M.SLAB);   // brackets beside the piers
+        for (const s of [-1, 1]) for (let px = W - 11; px <= W - 5; px++) { const x = l.x + s * px; for (let y = l.y + 7, n = 0; n < 150 && y < h - 6; y++, n++) { const m = this.get(x, y); if ((m === M.DIRT || m === M.ROCK || m === M.BRICK) && n > 3 && this.solid(x, y + 2)) { set(x, y, M.SLAB); set(x, y + 1, M.SLAB); break; } set(x, y, M.SLAB); } }
+        for (let dx = -RW; dx <= RW; dx++) { const a = Math.abs(dx); for (let dy = RH; dy <= RH + 2; dy++) set(l.x + dx, l.y - dy, M.SLAB); if (a <= RW - 7) set(l.x + dx, l.y - RH - 3, M.SLAB); if (a <= RW - 14) set(l.x + dx, l.y - RH - 4, M.SLAB); if (a <= RW - 21) set(l.x + dx, l.y - RH - 5, M.SLAB); }
+        if (live) continue;
+        // a relic cache that lay where the platform now is sits on it instead
+        for (const c of this.caches) if (Math.abs(c.x - l.x) <= W && c.y > l.y - 38 && c.y <= l.y + 11) c.y = l.y;
+        // four columns hold the roof up (drawn behind, as all columns are), with a lamp hung between each pair
+        for (const s of [-1, 1]) { for (const px of [RW - 4, 13]) this.decor.push({ kind: 'column', x: l.x + s * px - 3, y0: l.y - RH + 1, y1: l.y - 1, w: 7, cap: true }); this.decor.push({ kind: 'lamp', x: l.x + s * 20, y: l.y - RH + 6 }); }
+      }
+    }
+
     // ----- basic access -----
     inb(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
     get(x, y) { return this.inb(x, y) ? this.mat[y * this.w + x] : M.ROCK; }
@@ -1273,6 +1299,7 @@ const KWorld = (() => {
       }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
       { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
+      this.stampStones(false);
       // v1.05: and each Lodestone stands on the floor as it now is (after the specks have gone)
       for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
       this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
@@ -1307,5 +1334,6 @@ const KWorld = (() => {
 
   World.REACH_X = 14; World.REACH_Y = 15;   // chunks either side of a golem that are simulated (448 x 416 cells: past the edge of any screen)
   World.MIN_PIECE = 48;   // a loose piece of dirt smaller than this (about 8 x 6) crumbles
+  World.STONE_HALF = 36;   // half the width of a Lodestone's platform
   return { World, makeRng, ST, STATE, SOLID, CONDUCT };
 })();

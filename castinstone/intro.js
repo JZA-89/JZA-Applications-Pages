@@ -151,8 +151,10 @@ const KIntro = (() => {
     for (const [x, y, at] of [[572, 150, 5.8], [612, 138, 5.4], [668, 132, 6.2], [724, 138, 7.0], [778, 152, 7.7], [506, 214, 7.3], [468, 268, 8.2], [800, 214, 8.0], [846, 280, 8.9], [548, 268, 9.3], [664, 266, 9.9], [756, 250, 10.4]]) lamp(x, y, at);
     S.columns = [[560, 8.9], [640, 9.2], [706, 9.5]].map(([x, at]) => { const d = { kind: 'column', x: x - 3, y0: FLOOR, y1: FLOOR - 1, w: 7, cap: true, at, top: FLOOR - 40 }; w.decor.push(d); return d; });
     S.banners = [[598, 10.0, [150, 60, 70]], [676, 10.3, [70, 80, 150]], [750, 10.6, [150, 60, 70]]].map(([x, at, col]) => { const d = { kind: 'banner', x: x - 3, y0: FLOOR - 50, len: 0, col, seed: x, at }; w.decor.push(d); return d; });
-    S.tracks = [[[560, FLOOR - 1], [640, FLOOR - 1], [760, FLOOR - 1]], [[540, FLOOR - 1], [486, 236], [446, 304]], [[764, FLOOR - 1], [822, 244], [858, 316]], [[446, 306], [520, 286], [600, 291], [706, 274], [822, 246]]];
-    for (let k = 0; k < 16; k++) S.specks.push({ tr: k % 4, at: 4.6 + (k % 4) * 0.9 + k * 0.22, ph: hash(k, 0, 51), sp: 0.5 + hash(k, 0, 52) * 0.6, lit: 1 });
+    // where the diggers go about their work: every way starts at the mouth of the cave, so nobody appears from nowhere
+    const IN = [330, FLOOR - 1];
+    S.tracks = [[IN, [560, FLOOR - 1], [640, FLOOR - 1], [770, FLOOR - 1]], [IN, [540, FLOOR - 1], [486, 236], [446, 304]], [IN, [764, FLOOR - 1], [822, 244], [858, 316]], [IN, [540, FLOOR - 1], [486, 236], [446, 306], [520, 286], [600, 291], [706, 274], [822, 246]]];
+    for (let k = 0; k < 11; k++) S.specks.push({ tr: k % 4, at: 6.1 + k * 0.42, ph: 0, sp: 1.7 + hash(k, 0, 52) * 1.1, lit: 1, hood: HOODS[k % HOODS.length] });   // more arrive over the years
     // 3. the diggers' shaft, and the magma that ends it
     job(along(P1, 7), 19.3, 22.5, M.EMPTY, { rubble: 0.02, id: 'shaft1' });
     job(along([[SHAFT1 + 4, 792], [SHAFT1 + 28, 780]], 6), 22.5, 22.8, M.EMPTY, {});
@@ -216,7 +218,8 @@ const KIntro = (() => {
     if (!S.real && S.cam.x < 640 && S.cam.y < 320 && S.parts.length < 420) for (let k = 0; k < 2; k++) { const x = Math.random() * 400, y = S.cam.y - 130; if (x < FACE(y) - 6) S.parts.push({ x, y, vx: -8 + Math.random() * 10, vy: 26 + Math.random() * 22, mat: -1, color: [226, 232, 246], life: 9, g: 0, snow: true }); }
     // ----- 1. a hundred years in a few seconds -----
     if (t >= 5.6 && t < 12.6) {
-      at(5.6, 'in', () => { for (const d of S.diggers) d.gone = true; S.day = 0.35; });
+      at(5.6, 'in', () => { S.day = 0.35;   // the five who came go on about their work: no one vanishes
+        S.diggers.forEach((d, k) => { d.gone = true; const tr = k % 4, pts = S.tracks[tr]; let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); S.specks.push({ tr, at: 5.6, ph: clamp01((d.x - 330) / len), sp: 1.6 + k * 0.25, lit: 1, hood: d.hood }); }); });
       S.cam.x = lerp(556, 650, ease(span(t, 5.6, 10.5))); S.cam.y = lerp(160, 206, ease(span(t, 5.6, 10.5)));
       const beat = Math.floor(t * (3 + span(t, 4, 9) * 5)); if (beat !== S.beat && t < 11.2) { S.beat = beat; sound('pick', 0.25 + 0.2 * Math.random(), (Math.random() - 0.5) * 1.2); }
       if (t > 11.5) { S.cam.x = lerp(650, 706, ease(span(t, 11.5, 12.6))); S.cam.y = lerp(206, 150, ease(span(t, 11.5, 12.6))); }
@@ -225,9 +228,11 @@ const KIntro = (() => {
     if (t >= 11.6 && t < 19.3) {
       if (!S.king) {
         S.king = { kind: 'boss', type: 'hollowking', boss: true, art: KING, pal: KING_PAL, scale: 1, x: 756, y: FLOOR - 6, facing: -1, state: 'idle', id: 3, point: 0, alive: 1, lit: 0 };
-        for (let k = 0; k < 6; k++) digger(610 + k * 17 + (k % 2) * 3, FLOOR, { face: 1, court: true });
+        // those in the hall gather before him (walking from wherever their work had them); the rest stay at theirs
+        const here = S.specks.filter(s => s.tr === 0 || s.tr === 1).slice(0, 6); S.specks = S.specks.filter(s => !here.includes(s));
+        for (let k = 0; k < 6; k++) { const q = here[k] && speck(here[k]), from = q && Math.abs(q.y - FLOOR) < 4 ? q.x : (k % 2 ? 520 - k * 12 : 800 + k * 10); digger(from, FLOOR, { face: 1, court: true, from, to: 610 + k * 17 + (k % 2) * 3, hood: here[k] ? here[k].hood : HOODS[k % 4] }); }
       }
-      S.specks.forEach(s => { s.lit = 1 - span(t, 11.6, 12.4); });
+      for (const d of S.diggers) if (d.court) { const k = ease(span(t, 11.6, 12.9)); d.x = lerp(d.from, d.to, k); d.vx = k < 1 ? 1 : 0; d.face = k < 1 ? Math.sign(d.to - d.from) || 1 : 1; }
       S.king.point = ease(span(t, 13.1, 13.6));
       for (const d of S.diggers) if (d.court) d.bow = span(t, 13.7 + (d.x % 5) * 0.04, 14.0 + (d.x % 5) * 0.04);
       if (t >= 12.6) {   // the picture sinks through the mountain to what lies at the bottom
@@ -391,7 +396,9 @@ const KIntro = (() => {
   }
   function actors(R) {
     const t = S.t;
-    for (const s of S.specks) { const q = speck(s); if (q && s.lit > 0.05) { R.plot(q.x - R.cam.x, q.y - 1 - R.cam.y, 60, 50, 60); R.plot(q.x - R.cam.x, q.y - 2 - R.cam.y, 255, 214, 130, s.lit); } }
+    for (const s of S.specks) { const q = speck(s); if (!q || s.lit <= 0.05) continue;
+      if (s.shaft) { R.plot(q.x - R.cam.x, q.y - 1 - R.cam.y, 60, 50, 60); R.plot(q.x - R.cam.x, q.y - 2 - R.cam.y, 255, 214, 130, s.lit); continue; }
+      const hood = s.hood || HOODS[0]; plotRows(R, DIGGER[Math.floor(t * 12 + s.sp * 9) & 1], { k: [22, 18, 28], h: hood, f: [226, 178, 146], e: [40, 30, 40], c: hood.map(v => v * 0.72), l: [255, 214, 130], L: [255, 170, 80] }, q.x, q.y + 1, q.dir < 0); }
     for (const d of S.diggers) {
       if (d.gone) continue;
       const moving = d.run || d.vx, rows = DIGGER[moving ? Math.floor(t * 9 + d.x * 0.1) & 1 : 0], lit = d.lit > 0.05;
@@ -425,14 +432,14 @@ const KIntro = (() => {
     if (s.shaft) return s.y > FLOOR - 30 ? { x: s.x, y: s.y } : null;
     if (t < s.at) return null;
     const tr = S.tracks[s.tr]; let len = 0; const seg = []; for (let i = 1; i < tr.length; i++) { const d = Math.hypot(tr[i][0] - tr[i - 1][0], tr[i][1] - tr[i - 1][1]); seg.push(d); len += d; }
-    let f = (s.ph + (t - s.at) * s.sp * 40 / len) % 2; if (f > 1) f = 2 - f;
-    let d = f * len; for (let i = 0; i < seg.length; i++) { if (d <= seg[i]) { const k = d / seg[i], x = Math.round(lerp(tr[i][0], tr[i + 1][0], k)), y = Math.round(lerp(tr[i][1], tr[i + 1][1], k)); return S.set.get(x, y - 3) === M.EMPTY ? { x, y } : null; } d -= seg[i]; }
+    let f = (s.ph + (t - s.at) * s.sp * 40 / len) % 2; const dir0 = f > 1 ? -1 : 1; if (f > 1) f = 2 - f;
+    let d = f * len; for (let i = 0; i < seg.length; i++) { if (d <= seg[i]) { const k = d / seg[i], x = Math.round(lerp(tr[i][0], tr[i + 1][0], k)), y = Math.round(lerp(tr[i][1], tr[i + 1][1], k)); return S.set.get(x, y - 3) === M.EMPTY ? { x, y, dir: dir0 * (Math.sign(tr[i + 1][0] - tr[i][0]) || 1) } : null; } d -= seg[i]; }
     return null;
   }
   function glow(R) {
     const t = S.t;
     if (S.real) return;
-    for (const s of S.specks) { const q = speck(s); if (q && s.lit > 0.05) R.light(q.x, q.y - 2, 9, [255, 190, 110], 0.5 * s.lit); }
+    for (const s of S.specks) { const q = speck(s); if (q && s.lit > 0.05) R.light(q.x, q.y - 3, s.shaft ? 9 : 14, [255, 190, 110], 0.55 * s.lit); }
     for (const d of S.diggers) if (!d.gone && d.lit > 0.02) R.light(d.x + d.face * 3, d.y - 3, 17, [255, 186, 110], 0.62 * d.lit * (0.94 + 0.06 * Math.sin(t * 9 + d.x)));
     const K = S.king;
     if (K && !K.hide) {  if (K.dropped) R.light(K.dropped.x, K.dropped.y, 14, [255, 186, 110], K.lit * 0.7); if (!K.alive) R.light(K.x, K.y - 26, 16, [170, 130, 255], 0.6); else if (!K.walk) R.light(K.x, K.y - 22, 20, [255, 220, 170], 0.22); }

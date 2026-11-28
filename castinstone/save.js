@@ -21,7 +21,7 @@ const KSave = (() => {
   function serialize(game) {
     const p = game.players[0], w = game.world;
     return {
-      v: VERSION, seed: game.seed, depth: game.depth, at: Date.now(),
+      v: VERSION, gen: 2, seed: game.seed, depth: game.depth, at: Date.now(),   // gen 2: saved in a cave whose Lodestones have their platforms (v1.18)
       found: [...game.found], checkpoint: game.checkpoint,
       explored: btoa(String.fromCharCode(...packBits(w.explored))),
       chunks: w.saveChunks(),
@@ -68,7 +68,7 @@ const KSave = (() => {
     if (!data || data.v !== VERSION || !Number.isFinite(data.seed)) return null;
     const game = new KGame.Game(data.seed, world, data.depth);
     const w = game.world, p = game.players[0], s = data.player || {};
-    if (!world) w.loadChunks(data.chunks || {});
+    if (!world) { w.loadChunks(data.chunks || {}); if ((data.gen | 0) < 2) w.stampStones(true); }   // a cave saved before v1.18: its Lodestones gain their platforms
     if (data.explored) { const e = unpackBits(data.explored, w.explored.length); w.explored.set(e); }
     game.found = new Set((data.found || [0]).filter(id => id >= 0 && id < w.lodestones.length));
     game.found.add(0);
