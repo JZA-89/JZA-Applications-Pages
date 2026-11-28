@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.24';
+  const VERSION = 'v1.25';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -257,7 +257,7 @@
     KRender.preview(c, i, ['fire', 'water']);
     c.style.width = (c.width * 2) + 'px'; c.style.height = (c.height * 2) + 'px';   // v1.19: a small row of looks (the page is the journey)
     b.title = g.desc || '';
-    b.append(c, Object.assign(document.createElement('span'), { textContent: g.name }), Object.assign(document.createElement('small'), { textContent: g.desc || '' }));
+    b.append(c, Object.assign(document.createElement('span'), { textContent: g.name }));
     b.addEventListener('click', () => pickGolem(i));
     $('golems').appendChild(b);
     return b;
@@ -398,20 +398,18 @@
     $('optSound').setAttribute('aria-checked', KAudio.muted ? 'false' : 'true');
   }
   const resetMap = () => { game.reset(true); game.players[ME].skin = skin; acc = 0; mapTick = 0; save(); };
-  // The opening (v1.16, intro.js) plays when a game with no save is begun, and from "Watch the story" in the Golem tab.
+  // The opening (v1.16, intro.js) plays when a game is begun or a new one started, and from "The story" in the title and pause menu.
   // Never in co-op. It ends by handing over to play in the same picture.
   function playIntro(replay) {   // replay: watched again in a game already going (its last scene is then shown at the hall)
     if (KNet.busy || KIntro.on) return;
     setMode('intro');
     KIntro.start({ R, game, me: game.players[ME], reduced: reduced.matches, replay: !!replay, onDone: () => {
-      try { localStorage.setItem('castinstone.intro', '1'); } catch (e) {}
       look.x = look.y = 0.5; resume();
       if (!toldPremise && !hadSave) { toldPremise = true; setTimeout(() => toast('Three champions hold the seals on the Emberwyrm. Find them.', 'big'), 2600); }
     } });
   }
   // (the tests' browsers go straight to play unless the address asks for the opening: ?intro)
   const autoIntro = !navigator.webdriver || /[?&]intro\b/.test(location.search);
-  const seenIntro = () => { try { return localStorage.getItem('castinstone.intro') === '1'; } catch (e) { return false; } };
   $('btnGo').addEventListener('click', () => { const first = mode === 'start' && !hadSave && !began; KAudio.start(); if (first && autoIntro) return playIntro(false); resume(); });
   $('btnStory').addEventListener('click', () => { KAudio.start(); playIntro(began || hadSave); });
   // while it plays, any key, press or controller button asks to skip, and a second one skips
@@ -906,7 +904,7 @@
     // an aimed special spell shows where it will land
     let mark = null;
     if (mode === 'play' && !p.dead && p.recipe) { const sp = game.spec(p, 'shot'); if (sp && sp.special && p.mana >= sp.cost) mark = game.specialTarget(p, sp.id); }
-    const onTitle = (mode === 'start' || mode === 'pause') && !titleSub, wideTitle = onTitle && innerWidth > innerHeight && innerWidth > 640;
+    const onTitle = (mode === 'start' || mode === 'pause') && !titleSub;
     // v1.08: the view slides between the title's framing (the golem to the right, or low on an upright screen) and play's
     // (the golem in the middle), so Begin, Resume and Pause are one smooth move, not a jump
     const homeNow = mode === 'start' || mode === 'pause', wideHome = homeNow && innerWidth > innerHeight && innerWidth > 640;   // the framing holds while one of the title's pages is open

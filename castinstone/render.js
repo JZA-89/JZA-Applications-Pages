@@ -1158,7 +1158,6 @@ const KRender = (() => {
                 buf[o] = pack(108 * v * lit | 0, 100 * v * lit | 0, 112 * v * lit | 0);
               }
             } else {
-              const fray = d.y0 + d.len - Math.floor(hash(d.seed, y, 102) * 0);
               for (let i = 0; i < 7; i++) {
                 const vx = x0 + i, o = vy * VW + vx; if (vx < 0 || vx >= VW || kind[o] !== 2) continue;
                 if (y > d.y0 + d.len - 1 - Math.floor(hash(d.seed + i, 0, 103) * 6)) continue;   // a torn bottom
@@ -1575,5 +1574,5 @@ const KRender = (() => {
     ctx.putImageData(img, 0, 0);
   }
 
-  return { Renderer, preview, SKINS, ENEMY_ART, ENEMY_COL };
+  return { Renderer, preview, SKINS };
 })();

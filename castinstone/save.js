@@ -21,7 +21,7 @@ const KSave = (() => {
   function serialize(game) {
     const p = game.players[0], w = game.world;
     return {
-      v: VERSION, gen: 4, seed: game.seed, depth: game.depth, at: Date.now(),   // gen 2: saved in a cave whose Lodestones have their platforms (v1.18)
+      v: VERSION, gen: 4, seed: game.seed, depth: game.depth, at: Date.now(),   // gen: which version of the Lodestones' pavilions the cave was saved with (4 since v1.24; older ones are rebuilt on load). First: a cave whose Lodestones have their platforms (v1.18)
       found: [...game.found], checkpoint: game.checkpoint,
       explored: btoa(String.fromCharCode(...packBits(w.explored))),
       chunks: w.saveChunks(),

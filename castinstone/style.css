@@ -225,7 +225,6 @@ h2.rule::before, h2.rule::after { content: ''; flex: 1; height: 1px; background:
 .golem { position: relative; display: grid; grid-template-rows: 84px auto 1fr; align-items: end; justify-items: center; gap: 10px; padding: 18px 10px 14px; border: 0; border-radius: 12px; background: linear-gradient(180deg, #120e19, #0b0810); box-shadow: inset 0 0 0 1px var(--line), inset 0 -30px 40px #b79cff0a; }
 .golem canvas { image-rendering: pixelated; filter: drop-shadow(0 6px 8px #000a); }
 .golem span { font: 600 14px/1 var(--serif); letter-spacing: .06em; color: var(--muted); }
-.golem small { font-size: 11.5px; line-height: 1.4; color: var(--dim); text-align: center; align-self: start; }
 .golem:hover { box-shadow: inset 0 0 0 1px var(--line-2), inset 0 -30px 40px #b79cff14; }
 .golem[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--gold), inset 0 -40px 50px #ffd37a1a, 0 0 22px #ffd37a33; }
 .golem[aria-checked="true"] span { color: var(--gold); }
@@ -268,8 +267,6 @@ h2.rule::before, h2.rule::after { content: ''; flex: 1; height: 1px; background:
 .keyrow .k { display: flex; gap: 4px; min-width: 104px; } .keyrow .k kbd.w { min-width: 58px; }
 .keyrow .k kbd[style] { color: var(--c); box-shadow: inset 0 1px 0 #ffffff24, 0 2px 0 #0b0810, 0 0 0 1px var(--c); }
 .keyrow .k svg { width: 20px; height: 20px; color: var(--ink); }
-.touch-note { display: none; }
-@media (hover: none) and (pointer: coarse) { .touch-note { display: block; } }
 
 /* the full map: the cave as large as fits, its key beside it */
 .map-body { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 16px; overflow: hidden; }
@@ -481,7 +478,7 @@ body[data-device="touch"][data-mode="play"] #touch { animation: hudIn .5s ease .
   h2.rule { font-size: 11.5px; } .view-game h2.rule { margin: 8px 0 6px; }
   .jt { padding: 7px 6px 6px; gap: 2px; } .jt svg { width: 16px; height: 16px; } .jt b { font-size: 17px; } .jt i { display: none; }
   .golem { grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; justify-items: start; align-items: center; gap: 2px 10px; padding: 8px 10px; text-align: left; }
-  .golem canvas { grid-row: 1 / 3; width: 44px !important; height: auto !important; } .golem small { text-align: left; font-size: 11px; line-height: 1.3; }
+  .golem canvas { grid-row: 1 / 3; width: 44px !important; height: auto !important; }
 
   .form { padding: 9px 10px 8px; } .form h3 { margin-bottom: 5px; } .form dl { gap: 2px; font-size: 12px; } .mods { margin-top: 8px; } .mod { padding: 6px 8px; font-size: 11.5px; }
   .book button { padding: 5px 8px; font-size: 12px; } .book-detail { margin-top: 8px; min-height: 0; padding: 8px 12px; }
@@ -592,9 +589,8 @@ h3.circle small { font: 700 11.5px/1 "Avenir Next", system-ui, sans-serif; lette
 /* ---------- v1.18: the title's and pause's pages lie over the cave like the title itself (Jaisah), not on a wall of their own ---------- */
 #panelWrap { background: linear-gradient(90deg, #07050bf2 0%, #07050be0 46%, #07050b9c 74%, #07050b70 100%); -webkit-backdrop-filter: none; backdrop-filter: none; }
 #panelWrap .shell { background: none; }
-#panelWrap .bar { background: none; border-bottom: 0; box-shadow: none; }
+#panelWrap .bar { background: none; border-bottom: 0; box-shadow: none; gap: 10px; }
 #panelWrap .tab { font-size: 13px; letter-spacing: .07em; text-transform: uppercase; padding-left: 11px; padding-right: 11px; }
-#panelWrap .bar { gap: 10px; }
 #panelWrap .tab[aria-selected="true"] { background: none; box-shadow: none; color: var(--gold); text-shadow: 0 0 18px #ffd37a55; }
 #panelWrap .tab[aria-selected="true"]::after { content: ''; position: absolute; left: 11px; right: 11px; bottom: 2px; height: 2px; border-radius: 2px; background: var(--gold); }
 #panelWrap .tabs { background: none; box-shadow: none; }
@@ -628,7 +624,6 @@ body[data-mode="intro"] .hud { opacity: 0; pointer-events: none; }
 body[data-mode="intro"] .hud * { pointer-events: none !important; }
 body[data-mode="intro"] .objective, body[data-mode="intro"] #fade { display: none; }
 body[data-mode="intro"] #view { cursor: none; }
-.story-row { margin: 10px 0 0; }
 /* an upright screen: the picture is a band across the middle and the words sit under it */
 body.band { background: #050308; }
 body.band #stage, body.band .intro { overflow: visible; }
@@ -769,7 +764,7 @@ body[data-device="touch"] .switch { width: 60px; height: 36px; } body[data-devic
 .gem-pts { top: calc(var(--u) * -14px); right: calc(var(--u) * -12px); }   /* clear of the word LEVEL */
 .hud kbd { font-size: max(10px, calc(var(--u) * 10px)); }
 .rr-disc .lv, .rr-chip .lv, .rr-disc .spare { font-size: 11px; }
-.golem small { font-size: 12.5px; } .mod { font-size: 12.5px; }
+.mod { font-size: 12.5px; }
 @media (max-height: 520px) { .mod, .keyrow, .keygrid .keyrow, .bind-foot .note, .form dl { font-size: 12.5px; } }
 .rest-id .gem.big small { display: none; } .rest-id .gem.big strong { font-size: 22px; }   /* the word LEVEL was 7 high there; the location line beside it says where and what */
 @media (max-width: 720px) and (orientation: landscape) { .bossbar { width: 30%; left: 46%; } }   /* a small phone: clear of the map and the corner buttons */
@@ -792,7 +787,6 @@ body[data-device="touch"][data-mode="play"] .saved-mark { top: calc(var(--vy, 0p
 #viewGame .jt::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--p, 0%); background: linear-gradient(90deg, var(--gold-deep), var(--gold)); }
 #viewGame .golems { grid-template-columns: repeat(4, minmax(0, 150px)); gap: 8px; }
 #viewGame .golem { grid-template-columns: auto 1fr; grid-template-rows: auto; align-items: center; justify-items: start; gap: 10px; padding: 8px 12px; min-height: 48px; }
-#viewGame .golem small { display: none; }
 #viewGame .golem span { font-size: 13px; }
 @media (max-width: 760px) { #viewGame .journey { grid-template-columns: repeat(2, 1fr); gap: 8px; } #viewGame .jt { padding: 12px 12px 16px; column-gap: 10px; } #viewGame .jt svg { width: 28px; height: 28px; } #viewGame .jt b { font-size: 26px; }
   #viewGame .golems { grid-template-columns: repeat(2, 1fr); } #viewGame .golem canvas { width: auto !important; height: auto !important; grid-row: auto; } }

@@ -533,5 +533,5 @@ const KIntro = (() => {
   // for tests and for looking at a moment: run forward to a time without drawing or sound
   function seek(T) { if (!S) return; const q = S.quiet; S.quiet = true; while (S && S.t < T) { S.t += 1 / 30; update(1 / 30); } if (S) { S.quiet = q; draw(); } }
 
-  return { start, frame, press, stop, seek, END, get on() { return !!S; }, get t() { return S ? S.t : -1; }, get state() { return S; } };
+  return { start, frame, press, seek, END, get on() { return !!S; }, get state() { return S; } };
 })();
