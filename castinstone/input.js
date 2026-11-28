@@ -52,7 +52,7 @@ const KInput = (() => {
   // A keyboard binding is a key's code ('KeyA', 'Space') or, for the held actions, a mouse button ('Mouse0' left, 'Mouse1' middle, 'Mouse2' right).
   const DEFAULTS = {
     kbm: { left: 'KeyA', right: 'KeyD', jump: 'Space', move: 'ShiftLeft', shot: 'Mouse0', burst: 'Mouse2', fire: 'KeyQ', water: 'KeyW', earth: 'KeyS', lightning: 'KeyE',
-      undo: 'KeyC', clear: 'KeyX', rest: 'KeyR', map: 'Tab', book: 'KeyH', pause: 'Escape', full: 'KeyF', mute: 'KeyM', music: 'KeyN' },
+      undo: 'KeyC', clear: 'KeyX', rest: 'KeyR', map: 'Tab', book: 'KeyH', pause: 'KeyP', full: 'KeyF', mute: 'KeyM', music: 'KeyN' },
     pad: { jump: 6, shot: 7, move: 4, burst: 5, fire: 1, water: 2, earth: 0, lightning: 3, rest: 12, undo: 13, map: 14, book: 15, clear: 8, pause: 9 },
   };
   const HELD = new Set(['left', 'right', 'jump', 'move', 'shot', 'burst']);   // these may be on a mouse button
@@ -62,6 +62,9 @@ const KInput = (() => {
     const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (saved) for (const dev of ['kbm', 'pad']) for (const a in DEFAULTS[dev]) { const v = saved[dev] && saved[dev][a]; if (dev === 'kbm' ? typeof v === 'string' && v.length < 24 : Number.isInteger(v) && v >= 0 && v < 20) bind[dev][a] = v; }
   } catch (e) {}
+  // v1.23: P pauses (Jaisah: in Safari's full screen, Esc also leaves full screen). Esc always pauses whatever is chosen
+  // here, so a set of keys saved with Esc as the pause key moves to P, unless P was given to something else.
+  if (bind.kbm.pause === 'Escape' && !Object.values(bind.kbm).includes('KeyP')) bind.kbm.pause = 'KeyP';
   const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(bind)); } catch (e) {} rev++; hooks.onBindings && hooks.onBindings(); };
   let rev = 0, capture = null;   // capture: { dev, action, done } while the Controls tab waits for a key or button
   const norm = c => c === 'ShiftRight' ? 'ShiftLeft' : c;

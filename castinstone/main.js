@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.22';
+  const VERSION = 'v1.23';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -208,7 +208,7 @@
       ['rune', 'Recipe', [['fire', 'Add Fire'], ['water', 'Add Water'], ['earth', 'Add Earth'], ['lightning', 'Add Lightning'], ['undo', 'Take off the last element'], ['clear', 'Clear the recipe']]],
       ['keys', 'Menus', [['map', 'Map'], ['book', 'Spell book'], ['pause', 'Pause']]]],
   };
-  const BIND_NOTE = { kbm: 'Click a key, then press the one you want instead. Run, jump, Move, Shot and Burst can also go on a mouse button. Esc cancels. The arrow keys always run and jump, 1 to 4 always add the elements, and Esc always pauses.',
+  const BIND_NOTE = { kbm: 'Click a key, then press the one you want instead. Run, jump, Move, Shot and Burst can also go on a mouse button. Esc cancels. The arrow keys always run and jump, 1 to 4 always add the elements, and Esc always pauses as well.',
     pad: 'Select a button, then press the one you want instead. The left stick always runs and the right stick aims. In a menu the d-pad moves, A presses, B goes back, and LB and RB change tab.' };
   const TOUCH_CARD = [['golem', 'Touch', [['Left thumb', 'A stick appears where you touch: run, and push into dirt to dig. Push it up or down as well to slope the tunnel'], ['Shot', 'Hold to cast. The golem aims at the nearest creature; drag from the button to aim yourself'], ['Jump · Move · Burst', 'The three buttons round Shot. Hold Jump in the air to Lift'],
     ['Elements', 'The buttons that fan round those; the arrow takes off the last one'], ['', 'Tap the Lodestone notice to rest; the map and the round buttons at the top open the menus']]]];
