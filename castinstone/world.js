@@ -116,7 +116,11 @@ const KWorld = (() => {
     // before this), where the cells go in through put() so they are drawn and saved.
     stampStones(live) {
       const { w, h, mat } = this, W = World.STONE_HALF;
-      const set = (x, y, m) => { if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) return; const i = y * w + x; if (mat[i] === m) return; if (live) { this.put(i, m); this.wakeAt(x, y); } else mat[i] = m; this.life[i] = 0; };
+      // v1.26: never the boss's lake nor the rock round it (a Lodestone near the lair was turning part of the lake to rock)
+      const L = this.lair, inLair = (x, y) => L && Math.abs(x - L.x) <= L.rx * 1.2 + 8 && y >= L.surface - 6 && y <= L.y + L.ry * 1.75 + 8;
+      const set = (x, y, m) => { if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) return; const i = y * w + x; if (mat[i] === m) return;
+        if (inLair(x, y) && (mat[i] === M.ROCK || (mat[i] === M.MAGMA && this.life[i] === 255))) return;   /* the lake and the rock that holds it stay */
+        if (live) { this.put(i, m); this.wakeAt(x, y); } else mat[i] = m; this.life[i] = 0; };
       for (const l of this.lodestones) {
         for (let y = l.y - 72; y <= l.y + 50; y++) for (let x = l.x - W - 24; x <= l.x + W + 24; x++) { const m = this.get(x, y); if (m === M.MAGMA || m === M.ACID || m === M.OIL || m === M.GAS) set(x, y, M.ROCK); else if (m === M.WATER) set(x, y, M.EARTH); }
         // a pavilion the diggers built: a paved floor with a step at each end, a raised plinth under the stone, a stone
@@ -128,7 +132,7 @@ const KWorld = (() => {
         const HM = 14, HT = RH + 6 + HM, below = [0, 0];
         for (let dy = 6; dy <= 44; dy++) for (let dx = -W - HM; dx <= W + HM; dx++) if (this.get(l.x + dx, l.y + dy) === M.EMPTY) below[dx < 0 ? 0 : 1]++;
         for (let dx = -W - HM; dx <= W + HM; dx++) { const f = Math.abs(dx) / (W + HM), top = Math.round(HT * (1 - 0.3 * f * f * f)); for (let dy = 1; dy <= top; dy++) set(l.x + dx, l.y - dy, M.EMPTY); }
-        if (below[0] + below[1] > 80) { const s = below[1] >= below[0] ? 1 : -1; for (let dx = W + 2; dx <= W + HM; dx++) for (let dy = 0; dy <= 44; dy++) { const x = l.x + s * dx, y = l.y + dy; if (dy > 8 && this.get(x, y) === M.EMPTY && this.get(x, y + 3) === M.EMPTY) break; set(x, y, M.EMPTY); } }
+        if (below[0] + below[1] > 80 && !l.hub && !(this.dummySpots || []).some(d => Math.abs(d.x - l.x) < W + HM + 8)) { const s = below[1] >= below[0] ? 1 : -1; for (let dx = W + 2; dx <= W + HM; dx++) for (let dy = 0; dy <= 44; dy++) { const x = l.x + s * dx, y = l.y + dy; if (dy > 8 && this.get(x, y) === M.EMPTY && this.get(x, y + 3) === M.EMPTY) break; set(x, y, M.EMPTY); } }
         for (let dy = 0; dy <= 4; dy++) for (let dx = -W; dx <= W; dx++) { if (dy === 0 && Math.abs(dx) > W - 3) continue; set(l.x + dx, l.y + dy, M.SLAB); }   // the floor, a step down at each end
         for (let dy = 0; dy <= 6; dy++) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) if (dy <= 4 - k * 2) set(l.x + s * (W - 12 - k) , l.y + 5 + dy, M.SLAB), set(l.x + s * (W - 4 + k), l.y + 5 + dy, M.SLAB);   // brackets beside the piers
         // v1.24: the two piers under the floor are drawn only, like the columns above it (Jaisah: a creature was shut in
@@ -142,7 +146,10 @@ const KWorld = (() => {
         this.cleanup(l.x - W - HM - 8, l.y - HT - 12, l.x + W + HM + 8, l.y + 52, M.EMPTY);   // loose bits the digging left
         if (live) continue;
         // a relic cache that lay where the platform now is sits on it instead
-        for (const c of this.caches) if (Math.abs(c.x - l.x) <= W && c.y > l.y - 38 && c.y <= l.y + 11) c.y = l.y;
+        for (const c of this.caches) { if (Math.abs(c.x - l.x) > W + HM + 10 || c.y < l.y - HT - 14 || c.y > l.y + 54) continue;
+          if (Math.abs(c.x - l.x) <= W && c.y <= l.y + 11) c.y = l.y; else if (!this.solid(c.x, c.y)) c.y = this.floorBelow(c.x, c.y); }   // v1.26: one the hall left hanging comes down to the floor
+        for (const d of this.dummySpots || []) if (Math.abs(d.x - l.x) <= W + HM + 2 && Math.abs(d.y - l.y) < HT + 10) d.y = this.floorBelow(d.x, Math.min(d.y, l.y) - 3);   // a practice post stands on what is there now
+        if (l.hub && Math.abs(this.spawn.x - l.x) <= W) this.spawn.y = l.y;   // v1.26: the waking place is on the floor, not in it
         // four columns hold the roof up (drawn behind, as all columns are), with a lamp hung between each pair
         this.decor.push(...piers);
         for (const s of [-1, 1]) { for (const px of [RW - 4, 13]) this.decor.push({ kind: 'column', x: l.x + s * px - 3, y0: l.y - RH + 1, y1: l.y - 1, w: 7, cap: true }); this.decor.push({ kind: 'lamp', x: l.x + s * 20, y: l.y - RH + 6 }); }

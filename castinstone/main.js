@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.25';
+  const VERSION = 'v1.26';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -402,6 +402,7 @@
   // Never in co-op. It ends by handing over to play in the same picture.
   function playIntro(replay) {   // replay: watched again in a game already going (its last scene is then shown at the hall)
     if (KNet.busy || KIntro.on) return;
+    introPad = true;   // the button that started it is still down: that is not a press to skip
     setMode('intro');
     KIntro.start({ R, game, me: game.players[ME], reduced: reduced.matches, replay: !!replay, onDone: () => {
       look.x = look.y = 0.5; resume();
@@ -413,7 +414,9 @@
   $('btnGo').addEventListener('click', () => { const first = mode === 'start' && !hadSave && !began; KAudio.start(); if (first && autoIntro) return playIntro(false); resume(); });
   $('btnStory').addEventListener('click', () => { KAudio.start(); playIntro(began || hadSave); });
   // while it plays, any key, press or controller button asks to skip, and a second one skips
-  for (const type of ['keydown', 'pointerdown']) addEventListener(type, e => { if (!KIntro.on) return; e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) KIntro.press(); }, { capture: true });
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, e => { if (!KIntro.on) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(Meta|Shift|Control|Alt|F\d+|CapsLock|Tab)/.test(e.code || '')) return;   // v1.26: a screenshot or reload shortcut is not a press, and still works
+    e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && e.isPrimary !== false) KIntro.press(); }, { capture: true });
   for (const type of ['keyup', 'pointerup', 'click']) addEventListener(type, e => { if (KIntro.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true });
   let introPad = false;
   let toldPremise = false;

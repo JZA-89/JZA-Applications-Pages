@@ -492,7 +492,6 @@ const KIntro = (() => {
     $('inSocks').style.opacity = (S.sock || 0).toFixed(3);
     document.querySelectorAll('#inSocks .in-sock').forEach((e, k) => e.classList.toggle('on', (S.struck || 0) > k));
     $('inBlack').style.opacity = clamp01(S.black).toFixed(3);
-    if (S.hint > 0) { S.hint -= 1 / 60; if (S.hint <= 0) $('inSkip').classList.remove('on'); }
   }
   const EMPTY = new Set();
 
@@ -500,6 +499,7 @@ const KIntro = (() => {
   function frame(dt) {
     if (!S) return;
     dt = Math.max(0, Math.min(0.05, dt));
+    if (S.hint > 0) { S.hint -= dt; if (S.hint <= 0) $('inSkip').classList.remove('on'); }   // counted in time, and with reduced motion too
     if (S.hold) return draw();   // (tests) a held moment
     if (S.o.reduced) return still(dt);
     S.t += dt; update(dt);
@@ -519,6 +519,7 @@ const KIntro = (() => {
     const o = S.o, line = $('inLine'), el0 = $('intro');
     // the last words stay a moment over the first seconds of play
     el0.classList.add('leaving'); $('inBlack').style.opacity = '0'; $('inSocks').style.opacity = '0'; $('inSkip').classList.remove('on');
+    if (document.body.classList.contains('band')) line.textContent = '';
     const el = $('intro'); el.classList.add('leaving'); setTimeout(() => { if (!S) { el.hidden = true; el.classList.remove('leaving'); line.textContent = ''; } }, 2400);
     S = null;
     if (o.onDone) o.onDone();

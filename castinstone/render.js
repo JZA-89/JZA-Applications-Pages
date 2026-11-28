@@ -903,7 +903,7 @@ const KRender = (() => {
       return world._story = out;
     }
     drawSleepers(game, opt) {
-      const world = game.world; if (!world.lodestones || !world.lodestones.length) return;
+      const world = game.world; if (!world.lodestones || !world.lodestones.length) { this.rootTip = null; return; }
       const st = this.hallStory(world), sl = opt.sleep || { lichen: 1, root: 1 }, cx = this.cam.x, cy = this.cam.y;
       for (const g of st.golems) {
         const S = SKINS[g.skin]; if (g.x - cx < -24 || g.x - cx > V.w + 24 || !world.solid(g.x, g.y) || world.solid(g.x, g.y - 6)) continue;
