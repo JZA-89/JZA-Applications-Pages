@@ -1282,8 +1282,8 @@ const KRender = (() => {
       if (!L || L.lw !== lw || L.lh !== lh) { L = this.L = { lw, lh, r: new Float32Array(n), g: new Float32Array(n), b: new Float32Array(n), t: new Float32Array(n) }; fresh = true; }
       // The grid is worked out every other frame (light changes slowly; the grid is fixed to the cave, not the
       // screen, so it still fits after the camera moves a little). The shading below runs every frame.
-      this._lf = (this._lf + 1) & 1;
-      if (fresh || this._lf || Math.abs(Math.floor(this.cam.x / LS) - MG - L.gx0) > 4 || Math.abs(Math.floor(this.cam.y / LS) - MG - L.gy0) > 4) this.lightGrid(game, L, LS, MG);
+      this._lf = (this._lf + 1) & 1;   // (the intro, whose picture travels fast, works it out every frame: every other frame showed as a flicker)
+      if (fresh || this._lf || (this._opt && this._opt.cam) || Math.abs(Math.floor(this.cam.x / LS) - MG - L.gx0) > 4 || Math.abs(Math.floor(this.cam.y / LS) - MG - L.gy0) > 4) this.lightGrid(game, L, LS, MG);
       this.shadeCells(game, L, LS);
     }
     lightGrid(game, L, LS, MG) {

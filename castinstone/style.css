@@ -614,6 +614,12 @@ body[data-mode="intro"] .hud * { pointer-events: none !important; }
 body[data-mode="intro"] .objective, body[data-mode="intro"] #fade { display: none; }
 body[data-mode="intro"] #view { cursor: none; }
 .story-row { margin: 10px 0 0; }
+/* an upright screen: the picture is a band across the middle and the words sit under it */
+body.band { background: #050308; }
+body.band #stage, body.band .intro { overflow: visible; }
+body.band .in-line { bottom: auto; top: calc(100% + 22px); width: 92vw; }
+body.band .in-socks { bottom: auto; top: calc(100% + 84px); }
+body.band .in-skip { position: fixed; }
 /* the "Saved" mark (v1.15): a circle at the bottom right of the visible area, over the game and the menus; never pressed.
    A memory chip inside a turning ring; the ring closes, the chip becomes a tick, and it fades. */
 .saved-mark { position: fixed; z-index: 29; left: calc(var(--vx, 0px) + var(--vw, 100vw) - max(14px, env(safe-area-inset-right)));

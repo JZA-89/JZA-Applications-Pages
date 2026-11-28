@@ -16,8 +16,8 @@ const KIntro = (() => {
   // ---------- the words ----------
   // [from, to, text]; a class of its own for the forge's four words and the last two lines
   const LINES = [
-    [1.6, 4.5, 'They came under the mountain for warmth.'],
-    [5.0, 8.0, 'They dug. They built.'],
+    [0.9, 4.3, 'They came under the mountain for warmth.'],
+    [5.5, 8.0, 'They dug. They built.'],
     [8.3, 11.5, 'For a hundred years the stone was kind.'],
     [12.4, 15.2, 'Their king wanted what lay under it.'],
     [15.6, 19.0, 'At the bottom of the world, something alive held the stone together.'],
@@ -56,16 +56,16 @@ const KIntro = (() => {
     const w = new KWorld.World(7, 0, 0, { w: SW, h: SH }), mat = w.mat;
     const biome = id => { for (const a of KData.acts) for (const b of a.biomes) if (b.id === id) return b; return KData.acts[0].biomes[0]; };
     w.biomes = ['rose', 'drowned', 'ember', 'sunless', 'heartwood'].map(biome);
-    for (let by = 0; by < SH >> 4; by++) for (let bx = 0; bx < w.bw; bx++) { const y = by * 16 + 8 + (noise(bx * 16, 0, 90, 5) - 0.5) * 60; w.biomeMap[by * w.bw + bx] = y < 430 ? 0 : y < 760 ? 1 : y < 1040 ? 2 : y < 1290 ? 3 : 4; }
+    w.biomes.push({ ...w.biomes[0], id: 'outside', name: 'Outside', bg: [34, 44, 74], crust: [214, 222, 236], dark: 0.4 });   // the cold outside: night sky, snow on the ground
+    for (let by = 0; by < SH >> 4; by++) for (let bx = 0; bx < w.bw; bx++) { const y = by * 16 + 8 + (noise(bx * 16, 0, 90, 5) - 0.5) * 60; w.biomeMap[by * w.bw + bx] = bx * 16 < 330 && by * 16 < FLOOR + 30 ? 5 : y < 430 ? 0 : y < 760 ? 1 : y < 1040 ? 2 : y < 1290 ? 3 : 4; }
     // the mountain: dirt, with seams of rock below the diggers' level
     for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) {
       const edge = x < 4 || y < 4 || x >= SW - 4 || y >= SH - 4, seam = y > 250 && noise(x, y * 1.5, 70, 1) * 0.6 + noise(x, y, 19, 2) * 0.4 > 0.64;
       mat[y * SW + x] = edge || seam ? M.ROCK : M.DIRT;
     }
     const disc = (cx, cy, r, m, perm) => { for (let y = Math.floor(cy - r - 2); y <= cy + r + 2; y++) for (let x = Math.floor(cx - r - 2); x <= cx + r + 2; x++) { const d = Math.hypot(x - cx, (y - cy)) + (noise(x, y, 6, 9) - 0.5) * 4; if (d <= r && w.inb(x, y)) { mat[y * SW + x] = m; if (perm) w.life[y * SW + x] = 255; } } };
-    // the way in, from outside on the left, ending at the first rock face
-    for (let x = 300; x <= 560; x++) for (let y = FLOOR - 24 + Math.round(3 * noise(x, 0, 14, 11)); y < FLOOR; y++) mat[y * SW + x] = M.EMPTY;
-    for (let x = 290; x < 380; x++) for (let y = FLOOR - 60; y < FLOOR; y++) if (Math.hypot((x - 320) / 60, (y - (FLOOR - 26)) / 36) < 1) mat[y * SW + x] = M.EMPTY;   // the mouth of the cave
+    // outside: open air above the snow, left of the mountain's side
+    for (let y = 0; y < FLOOR + Math.round(2 * noise(0, 0, 1, 1)); y++) for (let x = 0; x < 420; x++) if (x < FACE(y) + (noise(x, y, 11, 12) - 0.5) * 7 && y < FLOOR - Math.round(3 * noise(x, 0, 30, 15))) mat[y * SW + x] = M.EMPTY;
     // water in the drowned rock, magma in the ember rock, black water below
     disc(SHAFT2 + 25, 760, 19, M.WATER); disc(SHAFT2 - 24, 800, 15, M.WATER); disc(SHAFT1 + 46, 768, 22, M.MAGMA, true); disc(SHAFT2 - 30, 962, 15, M.MAGMA, true);
     // the wyrm's lair: a hollow with a lake of magma
@@ -89,6 +89,12 @@ const KIntro = (() => {
       base += n; }
     return out;
   };
+  // a way down that a digger could walk: ramps, a little to one side and then the other
+  const zig = (x, y0, y1, amp, step) => { const p = [[x, y0]]; let k = 0; for (let y = y0 + step; y < y1 - step * 0.5; y += step) p.push([x + (k++ % 2 ? amp : -amp), y]); p.push([x, y1]); return p; };
+  const pathAt = (pts, f) => { let len = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); len += d; }
+    let d = clamp01(f) * len; for (let i = 0; i < seg.length; i++) { if (d <= seg[i]) { const k = d / seg[i]; return { x: lerp(pts[i][0], pts[i + 1][0], k), y: lerp(pts[i][1], pts[i + 1][1], k) }; } d -= seg[i]; } const e = pts[pts.length - 1]; return { x: e[0], y: e[1] }; };
+  const P1 = zig(SHAFT1, FLOOR - 2, 806, 13, 62), P2 = zig(SHAFT2, FLOOR - 2, 1340, 19, 78), P2cut = P2.findIndex(p => p[1] > 700), P2a = P2.slice(0, P2cut + 1), P2b = P2.slice(P2cut);
+  const FACE = y => 332 + Math.max(0, FLOOR - y) * 0.5;   // the mountain's side, where the diggers went in
   const rect = (x0, y0, x1, y1) => { const out = []; for (let y = y1; y >= y0; y--) for (let x = x0; x <= x1; x++) out.push([x, y, 0]); return out; };   // bottom row first: how a wall goes up
   const hallTest = (x, y) => { const f = (x - 650) / 150; if (Math.abs(f) > 1 || y >= FLOOR) return false; return y >= FLOOR - (30 + 26 * Math.sqrt(1 - f * f) + (noise(x, 0, 9, 31) - 0.5) * 5); };
 
@@ -133,7 +139,8 @@ const KIntro = (() => {
   function plan() {
     const w = S.set;
     // 1. the hall grows out of the first pocket; tunnels, a pit and its bridge, the door's frame, the king's dais
-    job(cellsOf(hallTest, 500, FLOOR - 60, 800, FLOOR - 1, [562, FLOOR - 8]), 4.0, 8.6, M.EMPTY, { dust: 0.03, ease: true });
+    job(cellsOf((x, y) => x >= 326 && x <= 562 && y < FLOOR && y >= FLOOR - 24 + Math.round(3 * noise(x, 0, 14, 11)), 326, FLOOR - 28, 562, FLOOR - 1, [330, FLOOR - 8]), 3.5, 5.3, M.EMPTY, { dust: 0.04, id: 'way' });
+    job(cellsOf(hallTest, 500, FLOOR - 60, 800, FLOOR - 1, [562, FLOOR - 8]), 5.2, 8.8, M.EMPTY, { dust: 0.03, ease: true });
     job(along([[540, FLOOR - 4], [486, 232], [446, 300]], 7), 6.0, 8.4, M.EMPTY, { dust: 0.03 });
     job(along([[764, FLOOR - 4], [822, 240], [858, 312]], 7), 6.6, 9.0, M.EMPTY, { dust: 0.03 });
     job(along([[446, 300], [520, 280], [620, 286], [706, 268], [822, 240]], 8), 8.0, 10.6, M.EMPTY, { dust: 0.03 });
@@ -141,16 +148,16 @@ const KIntro = (() => {
     job(rect(586, 293, 634, 294), 10.5, 11.1, M.WOOD);
     job([...rect(496, FLOOR - 30, 500, FLOOR - 1), ...rect(517, FLOOR - 30, 521, FLOOR - 1), ...rect(496, FLOOR - 34, 521, FLOOR - 31)].sort((a, b) => b[1] - a[1]), 6.6, 7.8, M.BRICK);
     job(rect(728, FLOOR - 6, 782, FLOOR - 1), 8.6, 9.5, M.BRICK);
-    for (const [x, y, at] of [[572, 150, 5.0], [612, 138, 5.4], [668, 132, 6.2], [724, 138, 7.0], [778, 152, 7.7], [506, 214, 7.3], [468, 268, 8.2], [800, 214, 8.0], [846, 280, 8.9], [548, 268, 9.3], [664, 266, 9.9], [756, 250, 10.4]]) lamp(x, y, at);
+    for (const [x, y, at] of [[572, 150, 5.8], [612, 138, 5.4], [668, 132, 6.2], [724, 138, 7.0], [778, 152, 7.7], [506, 214, 7.3], [468, 268, 8.2], [800, 214, 8.0], [846, 280, 8.9], [548, 268, 9.3], [664, 266, 9.9], [756, 250, 10.4]]) lamp(x, y, at);
     S.columns = [[560, 8.9], [640, 9.2], [706, 9.5]].map(([x, at]) => { const d = { kind: 'column', x: x - 3, y0: FLOOR, y1: FLOOR - 1, w: 7, cap: true, at, top: FLOOR - 40 }; w.decor.push(d); return d; });
     S.banners = [[598, 10.0, [150, 60, 70]], [676, 10.3, [70, 80, 150]], [750, 10.6, [150, 60, 70]]].map(([x, at, col]) => { const d = { kind: 'banner', x: x - 3, y0: FLOOR - 50, len: 0, col, seed: x, at }; w.decor.push(d); return d; });
     S.tracks = [[[560, FLOOR - 1], [640, FLOOR - 1], [760, FLOOR - 1]], [[540, FLOOR - 1], [486, 236], [446, 304]], [[764, FLOOR - 1], [822, 244], [858, 316]], [[446, 306], [520, 286], [600, 291], [706, 274], [822, 246]]];
     for (let k = 0; k < 16; k++) S.specks.push({ tr: k % 4, at: 4.6 + (k % 4) * 0.9 + k * 0.22, ph: hash(k, 0, 51), sp: 0.5 + hash(k, 0, 52) * 0.6, lit: 1 });
     // 3. the diggers' shaft, and the magma that ends it
-    job(along([[SHAFT1, FLOOR - 2], [SHAFT1, 806]], 7), 19.3, 22.5, M.EMPTY, { rubble: 0.03, id: 'shaft1' });
+    job(along(P1, 7), 19.3, 22.5, M.EMPTY, { rubble: 0.02, id: 'shaft1' });
     job(along([[SHAFT1 + 4, 792], [SHAFT1 + 28, 780]], 6), 22.5, 22.8, M.EMPTY, {});
-    job(rect(SHAFT1 - 9, 640, SHAFT1 + 9, 808), 22.75, 24.9, M.MAGMA, { only: M.EMPTY });   // and it rises up the shaft after them
-    for (let y = 250; y < 800; y += 78) lamp(SHAFT1 + 9, y, 19.3 + (y - FLOOR) / 626 * 3.2);
+    job(along(P1, 8).filter(c => c[1] > 630).sort((a, b) => b[1] - a[1]), 22.75, 24.9, M.MAGMA, { only: M.EMPTY });   // and it rises up the shaft after them
+    for (let k = 1; k < P1.length - 1; k += 2) lamp(P1[k][0] + 2, P1[k][1] - 4, 19.3 + (P1[k][1] - FLOOR) / 626 * 3.2).shaft = true;
     // 4. the forge and the hall of golems (dug while the picture is elsewhere), the furnace, the block of stone
     job(cellsOf((x, y) => x >= 800 && x <= 1430 && y < FLOOR && y >= FLOOR - (x < 852 ? 22 : x < 964 ? 44 : 36) - Math.round(3 * noise(x, 0, 12, 61)), 800, FLOOR - 50, 1430, FLOOR - 1, [800, FLOOR - 8]), 11.6, 11.7, M.EMPTY);
     job([...rect(930, FLOOR - 28, 958, FLOOR - 25), ...rect(954, FLOOR - 24, 958, FLOOR - 1), ...rect(930, FLOOR - 4, 953, FLOOR - 1), ...rect(944, FLOOR - 44, 949, FLOOR - 29)], 11.7, 11.8, M.BRICK);
@@ -159,8 +166,8 @@ const KIntro = (() => {
     for (const x of [876, 1000, 1090, 1170, 1240, 1310, 1380]) lamp(x, FLOOR - 28, 11.9);
     for (let k = 0; k < 8; k++) S.golems.push({ x: 1180 + k * 30, y: FLOOR, skin: [0, 3, 1, 2, 0, 1, 3, 2][k], flip: true, eyes: 0, asleep: 0.02, at: 0, seed: 21 + k, row: true });
     // 5. the golems' shaft (its top is there when the picture arrives), and what it passes
-    job(along([[SHAFT2, FLOOR - 2], [SHAFT2, 700]], 11), 34.9, 35.0, M.EMPTY);
-    job(along([[SHAFT2, 700], [SHAFT2, 1340]], 11), 35.2, 41.6, M.EMPTY, { rubble: 0.02, dust: 0.02, id: 'shaft2' });
+    job(along(P2a, 11), 34.9, 35.0, M.EMPTY);
+    job(along(P2b, 11), 35.2, 41.6, M.EMPTY, { rubble: 0.012, dust: 0.02, id: 'shaft2' });
     job(along([[SHAFT2, 1338], [SHAFT2 + 22, 1366], [SHAFT2 + 40, 1380]], 12), 41.7, 42.1, M.EMPTY, { dust: 0.05 });
     // 7. the door
     job(rect(501, FLOOR - 30, 516, FLOOR - 1), 52.0, 53.4, M.BRICK, { id: 'door' });
@@ -192,19 +199,25 @@ const KIntro = (() => {
     for (const d of S.columns) if (t >= d.at) d.y0 = Math.round(lerp(FLOOR - 1, d.top, ease(span(t, d.at, d.at + 0.6))));
     for (const d of S.banners) if (t >= d.at) d.len = Math.round(26 * ease(span(t, d.at, d.at + 0.8)));
 
-    // ----- 0. the first digger -----
-    if (t < 4.6) {
-      if (!S.first) S.first = digger(553, FLOOR, { lit: 0 });
-      const d = S.first;
-      for (const [k, st] of [[0, 0.45], [1, 1.25], [2, 2.7], [3, 3.4], [4, 4.0]]) at(st, 'pick' + k, () => { d.swing = 0.22; sound('pick', 0.9); flash(561, FLOOR - 9, 9, [255, 220, 150], 0.18); burst(561, FLOOR - 9, 6, [255, 214, 150], 50, 0.3); });
-      at(1.9, 'lit', () => { sound('kindle', 0.9); });
-      d.lit = ease(span(t, 1.9, 2.4));
-      S.cam.x = 556; S.cam.y = 160; S.black = 1 - ease(span(t, 0.1, 0.9));
+    // ----- 0. they came under the mountain: the cold outside, the first strike, the way in -----
+    if (t < 5.6) {
+      if (!S.first) { S.day = 1; for (let k = 0; k < 5; k++) digger(318 - k * 15 - (k % 2) * 4, FLOOR - 1, { came: k }); S.first = S.diggers[0]; }
+      const j = S.jobs.find(q => q.id === 'way'), fx = j.front ? Math.max(326, j.front[0]) : 326;
+      for (const d of S.diggers) if (d.came != null) {
+        const x0 = 318 - d.came * 15 - (d.came % 2) * 4 - 150, stand = 318 - d.came * 15 - (d.came % 2) * 4;
+        if (t < 1.9) { d.x = lerp(x0, stand, span(t, -0.4, 1.9)); d.vx = 1; } else if (t < 3.6) { d.x = stand; d.vx = 0; } else { const tx = Math.max(stand, fx - 12 - d.came * 13); d.vx = tx > d.x + 0.5 ? 1 : 0; d.x = Math.min(tx, d.x + 150 * dt); }
+        let y = FLOOR + 8; while (y > FLOOR - 28 && w.solid(Math.round(d.x), y - 1)) y--; d.y = y;   // the ground under its feet (not the roof of the way in)
+      }
+      for (const [k, st] of [[0, 2.0], [1, 2.5], [2, 3.0], [3, 3.4]]) at(st, 'pick' + k, () => { S.first.swing = 0.22; sound('pick', 0.9); flash(330, FLOOR - 9, 10, [255, 220, 150], 0.18); burst(330, FLOOR - 9, 7, [255, 214, 150], 50, 0.3); });
+      S.cam.x = lerp(286, 556, ease(span(t, 3.7, 5.6))); S.cam.y = lerp(146, 160, ease(span(t, 3.7, 5.6))); S.black = 1 - ease(span(t, 0.1, 1.0));
+      const beat = Math.floor(t * 6); if (beat !== S.beat && t > 3.6) { S.beat = beat; sound('pick', 0.3, 0.3); }
     }
-    // ----- 1. a hundred years in eight seconds -----
-    if (t >= 4 && t < 12.6) {
-      if (S.first) { S.first.gone = t > 4.5; }
-      S.cam.x = lerp(556, 650, ease(span(t, 4.2, 10.5))); S.cam.y = lerp(160, 206, ease(span(t, 4.2, 10.5)));
+    // snow, wherever the outside is in the picture
+    if (!S.real && S.cam.x < 640 && S.cam.y < 320 && S.parts.length < 420) for (let k = 0; k < 2; k++) { const x = Math.random() * 400, y = S.cam.y - 130; if (x < FACE(y) - 6) S.parts.push({ x, y, vx: -8 + Math.random() * 10, vy: 26 + Math.random() * 22, mat: -1, color: [226, 232, 246], life: 9, g: 0, snow: true }); }
+    // ----- 1. a hundred years in a few seconds -----
+    if (t >= 5.6 && t < 12.6) {
+      at(5.6, 'in', () => { for (const d of S.diggers) d.gone = true; S.day = 0.35; });
+      S.cam.x = lerp(556, 650, ease(span(t, 5.6, 10.5))); S.cam.y = lerp(160, 206, ease(span(t, 5.6, 10.5)));
       const beat = Math.floor(t * (3 + span(t, 4, 9) * 5)); if (beat !== S.beat && t < 11.2) { S.beat = beat; sound('pick', 0.25 + 0.2 * Math.random(), (Math.random() - 0.5) * 1.2); }
       if (t > 11.5) { S.cam.x = lerp(650, 706, ease(span(t, 11.5, 12.6))); S.cam.y = lerp(206, 150, ease(span(t, 11.5, 12.6))); }
     }
@@ -229,14 +242,14 @@ const KIntro = (() => {
     // ----- 3. no one could dig that deep -----
     if (t >= 19.25 && t < 25.2) {
       at(19.25, 'cut3', () => { S.o.R.motes.length = 0; for (const d of S.diggers) d.gone = true; S.king.hide = true; for (let k = 0; k < 4; k++) S.specks.push({ shaft: true, off: k * 16, lit: 1 }); });
-      const j = S.jobs.find(q => q.id === 'shaft1'), fy = j.front ? j.front[1] : FLOOR;
+      const f1 = span(t, 19.3, 22.5), fy = pathAt(P1, f1).y;
       const flee = span(t, 22.8, 24.8);
       S.cam.x = SHAFT1 + 6; S.cam.y = t < 22.8 ? Math.max(206, fy - 36) : lerp(772, 700, ease(flee));
       S.black = Math.max(1 - span(t, 19.25, 19.6), span(t, 24.75, 25.1));
       const beat = Math.floor(t * 7); if (beat !== S.beat && t < 22.4) { S.beat = beat; sound('pick', 0.3, 0.2); }
       at(22.55, 'magma', () => { sound('explosion', 0.9); sound('rumble', 1); S.shake = 5; flash(SHAFT1 + 14, 786, 30, [255, 150, 60], 0.6); });
-      for (const s of S.specks) if (s.shaft) { s.x = SHAFT1 + (s.off % 3 - 1) * 3; s.y = t < 22.7 ? fy - 6 - s.off : (fy - 6 - s.off) - (t - 22.7) * (150 + s.off * 2); s.lit = 1 - span(t, 24.2, 24.7); }
-      for (const d of S.lamps) if (d.x === SHAFT1 + 9) { const out = 23.0 + (800 - d.y) / 600 * 1.6; if (t > out) { d.out = true; d.lit = Math.max(0, d.lit - dt * 5); } }
+      for (const s of S.specks) if (s.shaft) { const q = pathAt(P1, f1 - 0.012 - s.off / 640 - Math.max(0, t - 22.7) * (0.24 + s.off / 400)); s.x = Math.round(q.x); s.y = Math.round(q.y) + 5; s.lit = 1 - span(t, 24.2, 24.7); }
+      for (const d of S.lamps) if (d.shaft) { const out = 23.0 + (800 - d.y) / 600 * 1.6; if (t > out) { d.out = true; d.lit = Math.max(0, d.lit - dt * 5); } }
     }
     // ----- 4. the forge -----
     if (t >= 25.1 && t < 35.1) {
@@ -244,7 +257,7 @@ const KIntro = (() => {
       // the furnace burns
       if (Math.random() < 0.8) for (let k = 0; k < 3; k++) { const x = 934 + (Math.random() * 18 | 0), y = FLOOR - 10 - (Math.random() * 3 | 0); if (w.get(x, y) === M.EMPTY) { w.set(x, y, M.FIRE); w.life[y * SW + x] = 10 + Math.random() * 14; w.wakeAt(x, y); } }
       S.black = Math.max(1 - span(t, 25.1, 25.5), span(t, 34.7, 35.05));
-      S.cam.x = lerp(905, 1285, ease(span(t, 32.8, 34.9))); S.cam.y = 152;
+      S.cam.x = lerp(905, 1285, ease(span(t, 33.0, 34.9))); S.cam.y = 152;
       S.sock = span(t, 27.2, 27.6) * (1 - span(t, 32.6, 33.2));
       const B = [891, FLOOR - 7];
       STRIKES.forEach(([el, st], k) => at(st, 'strike' + k, () => {
@@ -254,12 +267,18 @@ const KIntro = (() => {
         if (el === 'earth') { sound('earth', 1); for (let i = 0; i < 40; i++) { const x = 880 + (Math.random() * 22 | 0), y = FLOOR - 36 - (Math.random() * 10 | 0); if (w.get(x, y) === M.EMPTY) { w.set(x, y, M.EARTH); w.wakeAt(x, y); } } }
         if (el === 'lightning') { sound('bolt', 1); const pts = []; for (let i = 0; i <= 7; i++) pts.push({ x: B[0] + (i && i < 7 ? (Math.random() - 0.5) * 12 : 0), y: FLOOR - 46 + i * 5 }); S.fx.push({ kind: 'bolt', pts, color: col, wide: 2, t: 0, T: 0.35 }); }
       }));
-      at(32.0, 'stand', () => {   // the block stands up
+      // the four gather round the stone and it comes apart into a ring of pieces, which close into a golem
+      at(31.25, 'gather', () => { for (let y = FLOOR - 40; y < FLOOR; y++) for (let x = 874; x <= 908; x++) { const m = w.get(x, y); if (m !== M.EMPTY && m !== M.BRICK && m !== M.DIRT) w.set(x, y, M.EMPTY); }
+        S.shards = []; for (let k = 0; k < 54; k++) S.shards.push({ a: Math.random() * 6.283, r: 5 + Math.random() * 8, R: 20 + Math.random() * 16, h: Math.random(), sp: 5 + Math.random() * 4 });
+        sound('whoosh', 1); sound('rune', 0.8); S.shake = 2; });
+      S.form = t >= 31.25 && t < 32.25 ? span(t, 31.25, 32.2) : 0;
+      at(32.2, 'stand', () => {   // and it stands
+        S.shards = null; S.fx.push({ kind: 'ring', x: 891, y: FLOOR - 9, r0: 4, r1: 46, color: [255, 226, 160], t: 0, T: 0.6 });
         for (let y = FLOOR - 40; y < FLOOR; y++) for (let x = 874; x <= 908; x++) { const m = w.get(x, y); if (m !== M.EMPTY && m !== M.BRICK && m !== M.DIRT) { w.set(x, y, M.EMPTY); } }
-        S.golems.push(S.made = { x: 891, y: FLOOR, skin: 0, flip: false, eyes: 0, asleep: 0.02, born: 32.0, seed: 3 });
+        S.golems.push(S.made = { x: 891, y: FLOOR, skin: 0, flip: false, eyes: 0, asleep: 0.02, born: 32.2, seed: 3 });
         flash(891, FLOOR - 9, 40, [255, 240, 210], 0.6); burst(891, FLOOR - 6, 34, [176, 170, 160], 70, 0.7); sound('slam', 0.8); S.shake = 4;
       });
-      at(32.6, 'eyes', () => { S.made.at = 32.6; sound('stone', 1); });
+      at(32.75, 'eyes', () => { S.made.at = 32.75; sound('stone', 1); });
       for (const g of S.golems) if (g.row && !g.at && S.cam.x > g.x - 96) { g.at = t; sound('kindle', 0.6 + (g.x - 1180) / 600, (g.x - S.cam.x) / 200); }
     }
     for (const g of S.golems) if (g.at) g.eyes = g.dark ? Math.max(0, g.eyes - dt * 3) : Math.min(1, (t - g.at) * 3);
@@ -267,8 +286,8 @@ const KIntro = (() => {
     if (t >= 35.05 && t < 42.2) {
       at(35.05, 'cut5', () => { S.o.R.motes.length = 0; for (const d of S.diggers) d.gone = true; S.king.hide = true; S.golems = S.golems.filter(g => g.row);
         for (let k = 0; k < 3; k++) S.golems.push({ x: SHAFT2 + [0, -5, 5][k], y: 0, skin: [0, 3, 1][k], flip: k === 1, eyes: 1, at: 1, asleep: 0, dig: true, up: k * 26, seed: 31 + k }); });
-      const j = S.jobs.find(q => q.id === 'shaft2'), fy = j.front ? j.front[1] : 700;
-      for (const g of S.golems) if (g.dig) g.y = Math.min(1340, fy + 2) - g.up;
+      const f2 = span(t, 35.2, 41.6), fr = pathAt(P2b, f2 - 0.012), fy = fr.y;
+      for (const g of S.golems) if (g.dig) { const q = pathAt(P2b, f2 - 0.012 - g.up / 660); g.x = q.x; g.y = q.y + 9; g.flip = pathAt(P2b, f2 - g.up / 660).x < q.x; }
       S.cam.x = SHAFT2 + 46; S.cam.y = Math.min(1320, fy) - 22;
       S.black = 1 - span(t, 35.05, 35.4);
       [36.0, 37.2, 38.3, 39.3, 40.2, 40.9, 41.5].forEach((st, k) => at(st, 'hb5' + k, () => sound('beat', 0.35 + k * 0.1)));
@@ -282,23 +301,24 @@ const KIntro = (() => {
       if (t < 46.9) {
         const k = ease(span(t, 44.2, 46.2)); S.cam.x = lerp(640, 668, k); S.cam.y = lerp(1408, 926, k);
         at(43.4, 'open', () => { H.shut = false; H.glow = 1; H.pulse = 1.6; sound('stirs', 1); sound('roar', 0.7); sound('beat', 1); S.shake = 6; flash(640, 1410, 90, [255, 110, 100], 0.9); sound('mood', 'boss');
-          root(640, 1396, SHAFT2 + 36, 1376, 43.5, 44.0, 6); root(SHAFT2 + 36, 1376, SHAFT2 - 6, 1300, 43.9, 44.4, 5); root(SHAFT2 - 6, 1300, SHAFT2 - 8, 900, 44.3, 45.9, 6); root(SHAFT2 + 30, 1372, SHAFT2 + 8, 1240, 44.0, 44.6, 5); root(SHAFT2 + 8, 1240, SHAFT2 + 7, 880, 44.5, 46.1, 6);
+          root(640, 1396, SHAFT2 + 36, 1376, 43.5, 44.0, 6); root(SHAFT2 + 36, 1376, SHAFT2, 1340, 43.9, 44.3, 4);
+          { const up = P2b.filter(p => p[1] > 860).reverse(), n = up.length - 1; for (let i = 0; i < n; i++) for (const o of [-5, 5]) root(up[i][0] + o, up[i][1], up[i + 1][0] + o, up[i + 1][1], 44.3 + i / n * 1.7, 44.3 + (i + 1) / n * 1.7 + 0.05, 3); }
           root(640, 1400, 520, 1440, 43.5, 44.4, 12); root(640, 1400, 770, 1436, 43.5, 44.4, 12); root(SHAFT2 + 8, 960, 640, 930, 45.5, 45.9, 4); root(640, 930, 720, 944, 45.8, 46.3, 6); });
         for (const g of S.golems) if (g.dig && t > 44.1 + g.up / 200) { g.dark = true; g.asleep = Math.min(0.5, (g.asleep || 0) + dt); }
         at(45.9, 'wyrm', () => { S.boss = sc.boss = { type: 'emberwyrm', x: 760, y: 950, trail: [], facing: -1, state: 'swim', flash: 0, stranded: false, dead: false, t0: 45.9 }; sound('roar', 1); S.shake = 3;
           for (const [x, y] of [[700, 900], [812, 906], [752, 890]]) S.enemies.push({ kind: 'moth', x, y, w: 13, h: 6, facing: -1, flying: true, state: 'idle', id: S.enemies.length, ghost: true, born: 45.9 + S.enemies.length * 0.25, hp: 1, maxHp: 1, by: y }); });
         S.black = span(t, 46.7, 46.95);
       } else {   // the king goes down alone
-        at(46.95, 'cut6', () => { S.o.R.motes.length = 0; S.boss = sc.boss = null; S.enemies.length = 0; S.golems = S.golems.filter(g => g.row); const K = S.king; K.hide = false; K.x = 806; K.y = 250; K.facing = -1; K.point = 0; K.lit = 1; K.walk = true;
-          for (const d of S.lamps) if (d.y > FLOOR) { d.out = true; d.lit = 0.25; } });
+        at(46.95, 'cut6', () => { S.o.R.motes.length = 0; S.boss = sc.boss = null; S.enemies.length = 0; S.golems = S.golems.filter(g => g.row); const K = S.king; K.hide = false; K.x = 756; K.y = FLOOR - 6; K.facing = -1; K.point = 0;
+          for (const d of S.lamps) if (d.y < FLOOR && d.x < 800) { d.out = true; d.lit = 0.55; }
+          // up out of the two ways down, across the floor of his hall, and from the walls
+          root(SHAFT2, FLOOR + 40, SHAFT2 + 4, FLOOR - 2, 47.1, 47.5, 3); root(SHAFT2 + 4, FLOOR - 2, 726, FLOOR - 2, 47.5, 48.5, 2); root(SHAFT1, FLOOR + 40, SHAFT1 + 3, FLOOR - 2, 47.3, 47.7, 3); root(SHAFT1 + 3, FLOOR - 2, 728, FLOOR - 3, 47.7, 48.4, 2);
+          root(800, FLOOR - 30, 784, FLOOR - 8, 47.9, 48.6, 5); root(700, FLOOR - 56, 742, FLOOR - 30, 48.0, 48.7, 6); root(726, FLOOR - 2, 748, FLOOR - 16, 48.5, 48.95, 3); root(784, FLOOR - 8, 764, FLOOR - 20, 48.6, 49.0, 3); root(742, FLOOR - 30, 754, FLOOR - 24, 48.7, 49.0, 2); sound('warnDelver', 0.8); });
         const K = S.king;
-        if (t < 48.7) { K.x = lerp(806, 742, span(t, 47.0, 48.7)); let y = 236; while (y < 320 && !w.solid(Math.round(K.x), y)) y++; K.y = y; }
-        at(48.1, 'reach', () => { root(K.x - 74, K.y + 10, 742, K.y - 2, 48.1, 48.8, 5); root(K.x + 30, K.y - 40, 744, K.y - 18, 48.2, 48.8, 5); root(K.x - 66, K.y - 26, 740, K.y - 12, 48.3, 48.85, 4); root(K.x - 20, K.y + 30, 743, K.y - 6, 48.35, 48.85, 4); sound('warnDelver', 0.8); });
-        at(48.8, 'drop', () => { K.lit = 0.5; K.dropped = { x: K.x - 9, y: K.y - 8, vy: 0 }; });
-        if (K.dropped && K.dropped.y < K.y - 2) { K.dropped.vy += 300 * dt; K.dropped.y = Math.min(K.y - 2, K.dropped.y + K.dropped.vy * dt); }
+        at(48.5, 'creak', () => { sound('rumble', 0.7); S.shake = 2; });
         at(49.1, 'hollow', () => { K.alive = 0; K.art = null; K.pal = null; K.flashT = 0.25; sound('hollow', 1); sound('beat', 0.9); S.shake = 3; flash(K.x, K.y - 20, 46, [170, 130, 255], 0.9); });
-        if (K.dropped) K.lit = Math.max(0.12, K.lit - dt * 0.5);
-        S.cam.x = 756; S.cam.y = 236;
+        for (const d of S.lamps) if (d.y < FLOOR && d.x < 800 && t > 49.1) d.lit = Math.max(0.12, d.lit - dt * 0.6);
+        S.cam.x = 716; S.cam.y = 150;
         S.black = Math.max(1 - span(t, 46.95, 47.3), span(t, 50.05, 50.4));
       }
       if (S.boss) { const b = S.boss, q = t - b.t0; b.x = 760 - q * 46 + Math.sin(q * 3) * 8; b.y = 950 - Math.sin(Math.min(Math.PI, q * 2.2)) * 44; b.facing = -1; b.trail.unshift({ x: b.x, y: b.y }); b.trail.unshift({ x: b.x, y: b.y }); if (b.trail.length > 90) b.trail.length = 90; }
@@ -309,8 +329,8 @@ const KIntro = (() => {
       at(50.4, 'cut7', () => { S.o.R.motes.length = 0; S.king.hide = true; S.roots.length = 0; S.diggers = S.diggers.filter(d => false);
         for (let k = 0; k < 6; k++) digger(566 + k * 22, FLOOR, { face: -1, run: 58 + (k % 3) * 6, lit: 1 }); for (const d of S.lamps) if (d.y < FLOOR && d.x < 800) { d.out = true; } });
       if (t < 53.75) {
-        S.cam.x = 486; S.cam.y = 158;
-        for (const d of S.diggers) if (d.run) { d.x -= d.run * dt; if (d.x < 300) d.gone = true; }
+          S.cam.x = 470; S.cam.y = 152;
+        for (const d of S.diggers) if (d.run) { d.x -= d.run * dt; if (d.x < 236) d.gone = true; }
         for (const d of S.lamps) if (d.out && d.x < 800 && d.y < FLOOR) d.lit = Math.max(0, d.lit - dt * 1.2);
         const beat = Math.floor(t * 12); if (beat !== S.beat && t > 52.0 && t < 53.4) { S.beat = beat; sound('brick', 0.7, -0.3); }
         at(53.42, 'shut', () => { sound('door', 1); S.shake = 4; });
@@ -338,7 +358,7 @@ const KIntro = (() => {
     }
 
     // loose bits and flashes
-    for (const p of S.parts) { p.vy += (p.g || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+    for (const p of S.parts) { p.vy += (p.g || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.snow && !S.real && S.set.solid(p.x | 0, p.y | 0)) p.life = 0; }
     for (let i = S.parts.length - 1; i >= 0; i--) if (S.parts[i].life <= 0) S.parts.splice(i, 1);
     for (const f of S.fx) f.t += dt;
     for (let i = S.fx.length - 1; i >= 0; i--) if (S.fx[i].t >= S.fx[i].T) S.fx.splice(i, 1);
@@ -389,6 +409,9 @@ const KIntro = (() => {
     }
     if (S.heart && !S.real) R.drawEnemy(S.heart, t);
     for (const r of S.roots) for (let i = 0; i < r.n; i++) { const [x, y] = r.pts[i], c = hash(x, y, 81) < 0.35 ? [214, 84, 92] : [150, 50, 62]; R.plot(x - R.cam.x, y - R.cam.y, c[0], c[1], c[2]); R.plot(x + 1 - R.cam.x, y - R.cam.y, 104, 34, 48); if (i < r.n * 0.6) R.plot(x - 1 - R.cam.x, y - R.cam.y, 104, 34, 48); }
+    if (S.shards) { const f = S.form, cx = 891 - R.cam.x, cy = FLOOR - 9 - R.cam.y;
+      for (const s of S.shards) { const out = Math.sin(Math.min(1, f * 2.2) * Math.PI / 2), back = ease(span(f, 0.45, 1)), r = lerp(s.r, s.R, out) * (1 - back * 0.94), a = s.a + f * s.sp, v = 96 + s.h * 90;
+        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.62 - out * 6 * (1 - back); R.plot(x, y, v, v * 0.96, v * 0.92); R.plot(x + 1, y, v * 0.7, v * 0.68, v * 0.7); if (s.h > 0.5) R.plot(x, y + 1, v * 0.6, v * 0.58, v * 0.6); } }
     for (const g of S.golems) {
       if (g.row && t < 32.7) continue;   // the others are not made yet
       const Sk = KRender.SKINS[g.skin], rise = g.born != null ? Math.round(7 * (1 - ease(span(t, g.born, g.born + 0.45)))) : 0;
@@ -412,15 +435,19 @@ const KIntro = (() => {
     for (const s of S.specks) { const q = speck(s); if (q && s.lit > 0.05) R.light(q.x, q.y - 2, 9, [255, 190, 110], 0.5 * s.lit); }
     for (const d of S.diggers) if (!d.gone && d.lit > 0.02) R.light(d.x + d.face * 3, d.y - 3, 17, [255, 186, 110], 0.62 * d.lit * (0.94 + 0.06 * Math.sin(t * 9 + d.x)));
     const K = S.king;
-    if (K && !K.hide) { if (K.alive && K.walk && !K.dropped) { R.light(K.x - 9, K.y - 8, 30, [255, 186, 110], 0.85); R.light(K.x, K.y - 20, 16, [255, 220, 170], 0.4); } if (K.dropped) R.light(K.dropped.x, K.dropped.y, 14, [255, 186, 110], K.lit * 0.7); if (!K.alive) R.light(K.x, K.y - 26, 16, [170, 130, 255], 0.6); else if (!K.walk) R.light(K.x, K.y - 22, 20, [255, 220, 170], 0.22); }
+    if (K && !K.hide) {  if (K.dropped) R.light(K.dropped.x, K.dropped.y, 14, [255, 186, 110], K.lit * 0.7); if (!K.alive) R.light(K.x, K.y - 26, 16, [170, 130, 255], 0.6); else if (!K.walk) R.light(K.x, K.y - 22, 20, [255, 220, 170], 0.22); }
     if (S.gaze > 0.02) R.light(S.cam.x, S.cam.y, 64, [200, 186, 230], 0.42 * S.gaze);
     const H = S.heart;
     if (H) { const a = (H.glow || 0.3) * (0.55 + 0.25 * Math.sin(t * 2.4)) + (H.pulse || 0) * 0.5; R.light(H.x, H.y - 16, 34 + (H.pulse || 0) * 26, [255, 110, 100], Math.min(1, a)); if (!H.shut) R.light(H.x, H.y - 16, 70, [255, 120, 110], 0.4); }
     for (const r of S.roots) { if (r.n > 0 && r.n < r.pts.length) { const p = r.pts[r.n - 1]; R.light(p[0], p[1], 11, [255, 110, 110], 0.75); }
       if (r.t0 > 0) for (let i = 10; i < r.n; i += 26) R.light(r.pts[i][0], r.pts[i][1], 8, [255, 90, 100], 0.2 + 0.1 * Math.sin(t * 5 + i)); }
     for (const g of S.golems) if (g.eyes > 0.05 && !(g.row && t < 32.7)) { R.light(g.x, g.y - 14, 7, [255, 232, 190], 0.6 * g.eyes); R.light(g.x, g.y - 10, 15, [255, 214, 160], 0.3 * g.eyes); }
-    if (S.day) { R.light(318, FLOOR - 28, 80, [190, 212, 255], 0.6); R.light(326, FLOOR - 24, 34, [220, 232, 255], 0.5); }
+
     if (S.struck && t < 32.6) R.light(891, FLOOR - 8, 16, [255, 236, 200], 0.2 + 0.1 * S.struck);
+    if (S.shards) { const f = S.form, back = ease(span(f, 0.45, 1));   // four lights, one of each element, wind in round the pieces
+      STRIKES.forEach(([el], k) => { for (let i = 0; i < 5; i++) { const a = k * Math.PI / 2 + f * 9 - i * 0.22, r = (30 - 26 * back) * (1 - i * 0.04); R.light(891 + Math.cos(a) * r, FLOOR - 9 + Math.sin(a) * r * 0.62, 7 - i, KData.elements[el].color, 0.75 - i * 0.13); } });
+      R.light(891, FLOOR - 9, 14 + 26 * back, [255, 240, 214], 0.25 + 0.6 * back); }
+    if (S.day && S.cam.x < 760) { R.light(120, FLOOR - 120, 190, [150, 176, 240], 0.5 * S.day); R.light(250, FLOOR - 40, 110, [170, 192, 246], 0.45 * S.day); }
   }
 
   function draw() {

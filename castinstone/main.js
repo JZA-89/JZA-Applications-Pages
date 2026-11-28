@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.16';
+  const VERSION = 'v1.17';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -44,7 +44,9 @@
     const top = VV ? Math.round(VV.offsetTop + H / 2) : null, left = VV ? Math.round(VV.offsetLeft + W / 2) : null;
     // v0.77: nothing to do unless the size or place really changed (Safari reports the visible area moving many times
     // a second while a finger is on an iPad; re-fitting every time cleared the picture and made it flicker)
-    const key = W + ',' + H + ',' + top + ',' + left;
+    // v1.17: on an upright screen the opening is shown as a wide picture across the middle, its words beneath it
+    const band = document.body.dataset.mode === 'intro' && H > W * 1.05;
+    const key = W + ',' + H + ',' + top + ',' + left + (band ? 'b' : '');
     if (key === fitKey) return;
     fitKey = key;
 
@@ -56,7 +58,9 @@
     ds.setProperty('--vx', (VV ? Math.round(VV.offsetLeft) : 0) + 'px'); ds.setProperty('--vy', (VV ? Math.round(VV.offsetTop) : 0) + 'px');
     if (Math.min(W, H) >= 600) { VW = 432; VH = 243; } else { VW = 384; VH = 216; }
     SIGHT = Math.round(224 * VW / 384); SIGHT_END = Math.round(290 * VW / 384); R.sightR = SIGHT_END + 2;
-    R.setView(wide ? Math.min(VW * 2, Math.round(VH * W / H)) : VW, wide ? VH : Math.min(Math.round(VW * 2.25), Math.round(VW * H / W)));
+    if (band) R.setView(VW, Math.round(VW * 0.7));
+    else R.setView(wide ? Math.min(VW * 2, Math.round(VH * W / H)) : VW, wide ? VH : Math.min(Math.round(VW * 2.25), Math.round(VW * H / W)));
+    document.body.classList.toggle('band', band);
     const s = Math.min(W / V.w, H / V.h), w = Math.floor(V.w * s), h = Math.floor(V.h * s);
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
     // v1.00: placed on whole pixels (centring by a half translate could land on half a pixel and blur the picture)
