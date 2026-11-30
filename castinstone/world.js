@@ -28,9 +28,9 @@ const KWorld = (() => {
   const STATE = new Uint8Array(N), DENS = new Float32Array(N), SOLID = new Uint8Array(N),
     HARD = new Uint8Array(N), FLOW = new Uint8Array(N), MOVE = new Float32Array(N),
     SLIDE = new Float32Array(N), CONDUCT = new Uint8Array(N), REACTIVE = new Uint8Array(N),
-    LIFE0 = new Uint8Array(N), LIFE1 = new Uint8Array(N), COOL = new Uint8Array(N);
+    LIFE0 = new Uint8Array(N), LIFE1 = new Uint8Array(N), COOL = new Uint8Array(N), FIXED = new Uint8Array(N);   // FIXED (v2.0): bedrock and a Lodestone's footing: nothing changes them once the world is made
   materials.forEach((m, i) => {
-    STATE[i] = ST[m.state]; DENS[i] = m.density; SOLID[i] = m.solid ? 1 : 0; HARD[i] = m.hard ? 1 : 0;
+    STATE[i] = ST[m.state]; DENS[i] = m.density; SOLID[i] = m.solid ? 1 : 0; HARD[i] = m.hard ? 1 : 0; FIXED[i] = m.fixed ? 1 : 0;
     FLOW[i] = m.flow || 0; MOVE[i] = m.moveChance == null ? 1 : m.moveChance; SLIDE[i] = m.slide == null ? 1 : m.slide;
     CONDUCT[i] = m.conducts ? 1 : 0;
     if (m.life) { LIFE0[i] = m.life[0]; LIFE1[i] = m.life[1]; }
@@ -82,9 +82,11 @@ const KWorld = (() => {
     // lift: levels added everywhere in the cave (a deeper cave after the Emberwyrm falls: game.depth)
     // act: which act's regions and boss this cave has (KData.acts)
     // stage: { w, h } makes an empty set of that size instead of a generated cave (the intro builds its own, intro.js)
+    // stage: { deep: true } makes the deep world instead (v2.0): its size and all nine regions
     constructor(seed, lift = 0, act = 0, stage = null) {
-      this.lift = lift | 0; this.act = act | 0; this.biomes = KData.acts[this.act].biomes;
-      const { w, h } = stage || KData.world, chunk = KData.world.chunk;
+      this.deep = !!(stage && stage.deep); if (this.deep) stage = null;
+      this.lift = lift | 0; this.act = act | 0; this.biomes = this.deep ? [].concat(...KData.acts.map(a => a.biomes)) : KData.acts[this.act].biomes;
+      const { w, h } = stage || (this.deep ? KData.deep : KData.world), chunk = KData.world.chunk;
       this.w = w; this.h = h; this.cs = chunk; this.shift = Math.log2(chunk);
       this.cw = Math.ceil(w / chunk); this.ch = Math.ceil(h / chunk);
       this.mat = new Uint8Array(w * h);
@@ -115,9 +117,12 @@ const KWorld = (() => {
     // to earth. The last step of generation, so nothing reshapes it. `live`: on a cave already in play (a save from
     // before this), where the cells go in through put() so they are drawn and saved.
     stampStones(live) {
+      this.building = true; try { this._stamp(live); } finally { this.building = false; }
+    }
+    _stamp(live) {
       const { w, h, mat } = this, W = World.STONE_HALF;
       // v1.26: never the boss's lake nor the rock round it (a Lodestone near the lair was turning part of the lake to rock)
-      const L = this.lair, inLair = (x, y) => L && Math.abs(x - L.x) <= L.rx * 1.2 + 8 && y >= L.surface - 6 && y <= L.y + L.ry * 1.75 + 8;
+      const LS = this.deep ? this.lairs : this.lair ? [this.lair] : [], inLair = (x, y) => LS.some(L => Math.abs(x - L.x) <= L.rx * 1.2 + 8 && y >= L.surface - 6 && y <= L.y + L.ry * 1.75 + 8);
       const set = (x, y, m) => { if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) return; const i = y * w + x; if (mat[i] === m) return;
         if (inLair(x, y) && (mat[i] === M.ROCK || (mat[i] === M.MAGMA && this.life[i] === 255))) return;   /* the lake and the rock that holds it stay */
         if (live) { this.put(i, m); this.wakeAt(x, y); } else mat[i] = m; this.life[i] = 0; };
@@ -178,6 +183,7 @@ const KWorld = (() => {
 
     // Put material m into the cell at index i (no bounds check).
     put(i, m) {
+      if (FIXED[this.mat[i]] && !this.building) return;   // v2.0: bedrock and footings never change once the world is made
       // v1.04: the renderer's kept ground colours (rev) are thrown away only when ground itself changes: a solid or a powder
       // appearing or going. Liquids, gas and fire moving through open cells are drawn from the live cell each frame, so they
       // no longer make every chunk they touch (and its eight neighbours) be worked out again.
@@ -637,6 +643,544 @@ const KWorld = (() => {
       const { w, h } = this, mat = this.mat, s = this.seed % 997, C = KData.cave;
       const R = makeRng(this.seed ^ 0x9e3779b9);
       const BIOMES = this.biomes;
+      // v2.0: the layout (chambers, tunnels, regions, the lair) is either the old cave round a hub or the deep world;
+      // everything after it (pools, features, caches, set pieces, creatures' homes, Lodestones) is shared
+      const { hub, nodes, edges, lairNode } = this.deep ? this.layoutDeep(R, s) : this.layoutCave(R, s);
+      const bw = this.bw;
+
+      // 9. pools in chambers (water in the Drowned Galleries, magma in the Ember Veins)
+      for (const n of nodes) {
+        const B = BIOMES[n.biome];
+        if (n.lair || n.arrival || !B.pool || R() < 0.25) continue;
+        // poolFrom: where the surface sits, from the chamber's top (0) to its bottom (1)
+        const pm = M[B.pool];
+        // dig a basin into the floor, below where the tunnels join, so the pool holds
+        const bx = n.x, by = n.y + n.ry * 0.85, brx = n.rx * 0.75, bry = n.ry * (pm === M.WATER ? 0.55 : 0.35);
+        for (let y = Math.floor(by - bry); y <= by + bry; y++) for (let x = Math.floor(bx - brx); x <= bx + brx; x++) {
+          if (x < 8 || y < 8 || x >= w - 8 || y >= h - 8) continue;
+          const ex = (x - bx) / brx, ey = (y - by) / bry;
+          if (ex * ex + ey * ey + (noise(x, y, 6, s + 9) - 0.5) * 0.3 < 1 && mat[y * w + x] !== M.ROCK) mat[y * w + x] = M.EMPTY;
+        }
+        for (let y = Math.floor(n.y + n.ry * (2 * B.poolFrom - 1)); y <= n.y + n.ry * 1.6; y++)
+          for (let x = Math.floor(n.x - n.rx * 1.4); x <= n.x + n.rx * 1.4; x++) {
+            if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+            const ex = (x - n.x) / n.rx, ey = (y - n.y) / n.ry;
+            const bex = (x - bx) / brx, bey = (y - by) / bry;
+            if ((ex * ex + ey * ey < 1.05 || bex * bex + bey * bey < 1.1) && mat[y * w + x] === M.EMPTY) { mat[y * w + x] = pm; this.life[y * w + x] = 255; }
+          }
+        n.pooled = true;
+        // drain the pool down to its lowest opening, so it starts at rest instead of leaking for a minute
+        const x0 = Math.max(2, Math.floor(n.x - n.rx * 1.5)), x1 = Math.min(w - 3, Math.ceil(n.x + n.rx * 1.5));
+        const y0 = Math.max(2, Math.floor(n.y - n.ry * 1.5)), y1 = Math.min(h - 3, Math.ceil(n.y + n.ry * 1.6));
+        for (let pass = 0, changed = true; changed && pass < 400; pass++) {
+          changed = false;
+          for (let y = y1; y >= y0; y--) for (let x = x0; x <= x1; x++) {
+            const i = y * w + x;
+            if (mat[i] !== pm) continue;
+            if (mat[i + w] === M.EMPTY || mat[i - 1] === M.EMPTY || mat[i + 1] === M.EMPTY) { mat[i] = M.EMPTY; this.life[i] = 0; changed = true; }
+          }
+        }
+      }
+
+      // 10. lichen on floors and hanging from ceilings; mud patches in wet regions
+      for (let y = 6; y < h - 6; y++) for (let x = 5; x < w - 5; x++) {
+        const i = y * w + x;
+        if (mat[i] !== M.DIRT) continue;
+        const B = BIOMES[this.biomeMap[(y >> 4) * bw + (x >> 4)]];
+        if (mat[i - w] === M.EMPTY) {
+          if (R() < B.mud) { mat[i] = M.MUD; if (mat[i + w] === M.DIRT) mat[i + w] = M.MUD; }
+          else if (R() < B.lichen) { mat[i] = M.MOSS; if (R() < 0.4 && mat[i + w] === M.DIRT) mat[i + w] = M.MOSS; }
+        } else if (mat[i + w] === M.EMPTY && R() < B.hang) {
+          const len = 1 + ((R() * 4) | 0);
+          for (let k = 1; k <= len && mat[i + k * w] === M.EMPTY; k++) mat[i + k * w] = M.MOSS;
+        }
+      }
+      // 10b. crystal veins in chamber walls, and a few deeper in the dirt
+      const T = KData.treasure;
+      const blob = (cx, cy, r, m, onlyIn) => {
+        for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+          if (x < 10 || y < 10 || x >= w - 10 || y >= h - 10) continue;
+          const dx = x - cx, dy = y - cy;
+          if (dx * dx + dy * dy + (noise(x, y, 3, s + 12) - 0.5) * r * 2 > r * r) continue;
+          const i = y * w + x;
+          if (!onlyIn || onlyIn.includes(mat[i])) mat[i] = m;
+        }
+      };
+      const wallPoint = (n, an, extra) => {
+        // walk out from the chamber's centre to its wall, then a little further
+        let x = n.x, y = n.y, k = 0;
+        while (k++ < 160 && mat[Math.round(y) * w + Math.round(x)] !== M.DIRT && mat[Math.round(y) * w + Math.round(x)] !== M.ROCK) { x += Math.cos(an); y += Math.sin(an); }
+        return { x: x + Math.cos(an) * extra, y: y + Math.sin(an) * extra };
+      };
+      for (const n of nodes) {
+        if (n.hub || R() > T.veinChance) continue;
+        const pt = wallPoint(n, R() * Math.PI * 2, 2);
+        blob(pt.x, pt.y, 3 + R() * 3, M.CRYSTAL, [M.DIRT, M.ROCK, M.MOSS]);
+      }
+      for (let k = 0; k < T.extraVeins; k++) {
+        const x = 40 + R() * (w - 80), y = 40 + R() * (h - 80);
+        if (mat[(y | 0) * w + (x | 0)] === M.DIRT) blob(x, y, 2 + R() * 3, M.CRYSTAL, [M.DIRT]);
+      }
+
+      for (let i = 0; i < mat.length; i++) this.shade[i] = (R() * 255) | 0;
+      this.cleanup(0, 0, w, h, M.EMPTY); // no crumbs in the starting cave
+
+      // 10b. what each region's chambers hold (biome.feat: the chance of each for one chamber): wooden props
+      // standing in the chamber, and seams and pockets in the dirt just outside it that are found by digging
+      // or set off by a spell: coal, oil, marsh gas, ice, acid.
+      const seam = (bx, by, r, into) => {
+        for (let yy = Math.floor(by - r); yy <= by + r; yy++) for (let xx = Math.floor(bx - r); xx <= bx + r; xx++) {
+          if (xx < 12 || yy < 12 || xx >= w - 12 || yy >= h - 12) continue;
+          const dd = Math.hypot(xx - bx, yy - by) + (hash(xx, yy, s + 71) - 0.5) * 3;
+          if (dd < r && mat[yy * w + xx] === M.DIRT) mat[yy * w + xx] = into;
+        }
+      };
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival) continue;
+        const F = this.biomes[n.biome].feat || {};
+        const beside = r => { const an = R() * Math.PI * 2; return [n.x + Math.cos(an) * (n.rx + r * 0.7), n.y + Math.sin(an) * (n.ry + r * 0.7)]; };
+        if (R() < (F.wood || 0)) {
+          // a plank on two posts, or a single prop from floor to roof
+          const px = Math.round(n.x + (R() - 0.5) * n.rx), fy = this.floorBelow(px, Math.round(n.y));
+          if (R() < 0.5) { for (let yy = fy; yy > fy - 90 && mat[yy * w + px] === M.EMPTY; yy--) for (const dx of [-1, 0, 1]) if (mat[yy * w + px + dx] === M.EMPTY) mat[yy * w + px + dx] = M.WOOD; }
+          else {
+            const len = 14 + Math.floor(R() * 16), top = fy - 14 - Math.floor(R() * 10);
+            for (let xx = px - len; xx <= px + len; xx++) for (let t = 0; t < 3; t++) if (mat[(top + t) * w + xx] === M.EMPTY) mat[(top + t) * w + xx] = M.WOOD;
+            for (const ex of [px - len + 2, px + len - 2]) for (let yy = top + 3; yy < top + 60 && mat[yy * w + ex] === M.EMPTY; yy++) { mat[yy * w + ex] = M.WOOD; if (mat[yy * w + ex + 1] === M.EMPTY) mat[yy * w + ex + 1] = M.WOOD; }
+          }
+        }
+        if (R() < (F.coal || 0)) { const [bx, by] = beside(6); seam(bx, by, 5 + R() * 4, M.COAL); }
+        if (R() < (F.oil || 0)) { const [bx, by] = beside(7); seam(bx, by, 5 + R() * 3, M.OIL); }
+        if (R() < (F.gas || 0)) { const bx = n.x + (R() - 0.5) * n.rx, by = n.y - n.ry - 8 - R() * 6; seam(bx, by, 5 + R() * 4, M.GAS); }
+        if (R() < (F.ice || 0)) {   // never near magma: ice and magma do not share a cave
+          const [bx, by] = beside(9); let hot = false;
+          for (let k = 0; k < 160 && !hot; k++) { const an = k * 2.4, rr = 8 + (k % 16) * 6; if (mat[Math.round(by + Math.sin(an) * rr) * w + Math.round(bx + Math.cos(an) * rr)] === M.MAGMA) hot = true; }
+          if (!hot) seam(bx, by, 8 + R() * 7, M.ICE);
+        }
+        if (R() < (F.acid || 0)) { const [bx, by] = beside(7); seam(bx, by, 5 + R() * 3, M.ACID); }
+      }
+      // Pockets of oil, gas and acid are sealed: where one would open into the cave it keeps a skin of dirt,
+      // so nothing leaks (or keeps the sand awake) until somebody breaks in.
+      const skin = [];
+      for (let i = w; i < mat.length - w; i++) { const m = mat[i]; if ((m === M.GAS || m === M.OIL || m === M.ACID) && (mat[i - 1] === M.EMPTY || mat[i + 1] === M.EMPTY || mat[i - w] === M.EMPTY || mat[i + w] === M.EMPTY)) skin.push(i); }
+      for (const i of skin) mat[i] = M.DIRT;
+      // v0.67: old works in the bigger chambers. A ruined brick wall standing on the floor, with an arched doorway
+      // a golem fits through and a broken top, sometimes with a pillar beside it; and wooden truss bridges across
+      // wide chambers, always with a gap broken out of them so they never close a way up or down.
+      const put = (xx, yy, m) => { if (xx > 12 && yy > 12 && xx < w - 12 && yy < h - 12 && mat[yy * w + xx] === M.EMPTY) mat[yy * w + xx] = m; };
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival) continue;
+        const F = this.biomes[n.biome].feat || {};
+        if (n.rx >= 30 && R() < (F.ruin ?? 0.16)) {
+          const px = Math.round(n.x + (R() - 0.5) * n.rx * 0.7), fy = this.floorBelow(px, Math.round(n.y));
+          if (fy - n.y < n.ry + 6) {
+            const half = 10 + Math.floor(R() * 9), H = 28 + Math.floor(R() * 12), dw = 6, dh = 20;
+            for (let xx = px - half; xx <= px + half; xx++) {
+              const cut = H - Math.floor(hash(xx >> 2, 0, s + 91) * 6) - (Math.abs(xx - px) > half - 3 ? Math.floor(R() * 8) : 0);   // a ragged, broken top
+              const base = this.floorBelow(xx, fy - H);
+              for (let yy = base - 1; yy >= fy - cut; yy--) {
+                const dx = xx - px, up = fy - yy;
+                const inDoor = Math.abs(dx) <= dw && (up <= dh - dw || dx * dx + (up - (dh - dw)) * (up - (dh - dw)) <= dw * dw);
+                if (inDoor || hash(xx >> 1, yy >> 1, s + 92) < 0.04) continue;
+                put(xx, yy, M.BRICK);
+              }
+            }
+            if (R() < 0.6) {   // a pillar, with a wider foot and head
+              const qx = px + (R() < 0.5 ? -1 : 1) * (half + 10 + Math.floor(R() * 16)), qf = this.floorBelow(qx, Math.round(n.y)), ph = 18 + Math.floor(R() * 22);
+              if (qf - n.y < n.ry + 6) for (let yy = qf - 1; yy >= qf - ph; yy--) {
+                const wide = yy >= qf - 3 || yy <= qf - ph + 2 ? 4 : 2;
+                for (let xx = qx - wide; xx <= qx + wide; xx++) put(xx, yy, M.BRICK);
+              }
+            }
+          }
+        }
+        if (n.rx >= 40 && R() < (F.bridge ?? 0.22)) {
+          const yb = Math.round(n.y + n.ry * 0.1);
+          let xl = Math.round(n.x), xr = xl;
+          while (xl > n.x - 240 && mat[yb * w + xl] === M.EMPTY) xl--;
+          while (xr < n.x + 240 && mat[yb * w + xr] === M.EMPTY) xr++;
+          const span = xr - xl, mid = (xl + xr) >> 1;
+          if (span >= 50 && span <= 230 && this.floorBelow(mid, yb + 2) - yb > 26) {
+            const g0 = xl + Math.round(span * (0.3 + R() * 0.4)), g1 = g0 + 14 + Math.floor(R() * 6);   // the broken gap
+            const ok = xx => xx < g0 || xx > g1;
+            for (let xx = xl - 1; xx <= xr + 1; xx++) if (ok(xx)) { put(xx, yb, M.WOOD); put(xx, yb + 1, M.WOOD); }
+            for (let xx = xl + 2; xx <= xr - 2; xx++) if (ok(xx)) put(xx, yb + 8, M.WOOD);     // the lower chord
+            for (let k = xl + 2; k < xr - 2; k += 12) {                                        // a post, and a brace rising to the next post
+              for (let t = 2; t <= 8; t++) { if (ok(k)) put(k, yb + t, M.WOOD); const bx = k + 2 * (t - 2); for (const dx of [0, 1, 2]) if (ok(bx + dx) && bx + dx < xr - 2) put(bx + dx, yb + 10 - t, M.WOOD); }   // braces in steps that touch side to side
+            }
+          }
+        }
+      }
+      for (let i = 0; i < mat.length; i++) if (mat[i] === M.GAS) this.life[i] = 255;   // pocket gas does not fade
+
+      // 10c. relic caches, sealed in by the cave (after the clean-up, so pockets stay)
+      const solidAround = (x, y, r, kinds) => {
+        for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (!kinds.includes(this.get(xx, yy))) return false;
+        return true;
+      };
+      const addCache = (x, y, kind, n) => this.caches.push({ id: this.caches.length, x: Math.round(x), y: Math.round(y), kind, level: this.levelAt(x, y) });
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival || R() > T.cacheChance) continue;
+        const B = this.biomes[n.biome];
+        const kinds = Object.keys(T.kinds).filter(k => k !== 'pool' || (B.pool && n.pooled));
+        shuffle(kinds, R);
+        let placed = false;
+        for (const kind of kinds) {
+          if (placed || R() > T.kinds[kind] * 1.6) continue;
+          if (kind === 'pool') {
+            // at the bottom of the chamber's basin, under the water or magma
+            const y = this.floorBelow(n.x, n.y + n.ry * 0.6);
+            if (mat[(y - 2) * w + Math.round(n.x)] === M[B.pool]) { addCache(n.x, y, B.pool === 'MAGMA' ? 'magma' : 'flooded', n); placed = true; }
+          } else if (kind === 'high') {
+            // an alcove dug into the ceiling
+            let y = Math.round(n.y);
+            while (y > 12 && !SOLID[mat[y * w + Math.round(n.x)]]) y--;
+            if (y > 14 && solidAround(Math.round(n.x), y - 6, 4, [M.DIRT, M.MOSS, M.CRYSTAL])   /* v1.05: not rock: the alcove is not dug through rock, so the cache was sealed in */) {
+              for (let yy = y - 9; yy <= y + 1; yy++) for (let xx = Math.round(n.x) - 5; xx <= n.x + 5; xx++) if (mat[yy * w + xx] !== M.ROCK) mat[yy * w + xx] = M.EMPTY;
+              for (let xx = Math.round(n.x) - 6; xx <= n.x + 6; xx++) if (!SOLID[mat[(y - 2) * w + xx]]) mat[(y - 2) * w + xx] = M.DIRT; // a shelf to sit on
+              addCache(n.x, y - 3, 'high', n); placed = true;
+            }
+          } else {
+            // buried in dirt, or (rarer) encased in rock beside the chamber
+            const want = kind === 'rock' ? [M.ROCK] : [M.DIRT, M.MOSS, M.CRYSTAL];
+            for (let t = 0; t < 12 && !placed; t++) {
+              const an = R() * Math.PI * 2, pt = wallPoint(n, an, kind === 'rock' ? 10 : 9 + R() * 10), x = Math.round(pt.x), y = Math.round(pt.y);
+              if (x < 20 || y < 20 || x > w - 20 || y > h - 20 || !solidAround(x, y, 7, want)) continue;
+              for (let yy = y - 4; yy <= y + 3; yy++) for (let xx = x - 5; xx <= x + 5; xx++) mat[yy * w + xx] = M.EMPTY;
+              addCache(x, y + 4, kind === 'rock' ? 'rock' : 'buried', n); placed = true;
+            }
+          }
+        }
+      }
+      const nearHub = new Set(nodes.filter(n => !n.hub && !n.lair && n.rx >= 34).sort((a, b) => a.dist - b.dist).slice(0, 3));
+      // 10d. set pieces (v0.69): built from rules with random sizes and damage, so no two are alike. One chamber in
+      // a few gets one, chosen by what suits its region. A shrine (a stepped brick plinth between pillars under a
+      // lintel, often broken, with a relic cache on top), a sunken vault (a brick-lined pit in the floor, flooded,
+      // with a cache at the bottom; never where there is magma), or a fallen hall (a toppled pillar, broken stubs of wall and
+      // scattered brick across the floor). Nothing here is ever taller than the golem can jump or wider than a
+      // spell can break, and no set piece closes a way through.
+      const free = (xx, yy) => xx > 12 && yy > 12 && xx < w - 12 && yy < h - 12 && mat[yy * w + xx] === M.EMPTY;
+      const brick = (xx, yy) => { if (free(xx, yy)) mat[yy * w + xx] = M.BRICK; };
+      const ceilAbove = (xx, yy) => { let y2 = yy; while (y2 > 12 && !SOLID[mat[y2 * w + xx]]) y2--; return y2; };
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival || n.rx < 34) continue;
+        const B = this.biomes[n.biome];
+        if (R() > (nearHub.has(n) ? 1 : 0.3)) continue;   // the three chambers nearest the hub always get one: something to find early
+        const pick = R(), px = Math.round(n.x + (R() - 0.5) * n.rx * 0.6), fy = this.floorBelow(px, Math.round(n.y));
+        if (fy - n.y > n.ry + 6) continue;
+        const room = fy - ceilAbove(px, fy - 1);
+        let built = false;
+        if (B.pool !== 'MAGMA' && pick < 0.3) {
+          // the sunken vault
+          const hw = 8 + Math.floor(R() * 6), depth = 12 + Math.floor(R() * 10);
+          let px2 = px, fy2 = fy, ok = false;
+          for (let t = 0; t < 6 && !ok; t++) {   // a few spots on the floor, until one has solid ground under it
+            if (t) { px2 = Math.round(n.x + (R() - 0.5) * n.rx * 1.2); fy2 = this.floorBelow(px2, Math.round(n.y)); if (fy2 - n.y > n.ry + 6) continue; }
+            ok = true;
+            for (let yy = fy2; yy <= fy2 + depth + 6 && ok; yy += 2) for (let xx = px2 - hw - 3; xx <= px2 + hw + 3 && ok; xx += 2) { const q = mat[yy * w + xx]; if (q === M.ROCK || (yy > fy2 + 4 && (q === M.EMPTY || q === M.WATER)) || yy > h - 20) ok = false; }   // only into solid ground below its mouth, never a ledge
+          }
+          if (ok) {
+            for (let yy = fy2; yy <= fy2 + depth + 2; yy++) for (let xx = px2 - hw - 2; xx <= px2 + hw + 2; xx++) {
+              const inside = Math.abs(xx - px2) <= hw && yy <= fy2 + depth;
+              mat[yy * w + xx] = inside ? (yy >= fy2 + 2 ? M.WATER : M.EMPTY) : (hash(xx >> 1, yy >> 1, s + 95) < 0.06 ? M.DIRT : M.BRICK);
+            }
+            // a low parapet round its mouth, broken in places
+            for (const side of [-1, 1]) for (let k = 0; k < 3; k++) { const xx = px2 + side * (hw + k), up = 2 + Math.floor(hash(xx, 1, s + 97) * 4); for (let yy = fy2 - 1; yy >= fy2 - up; yy--) { const q = mat[yy * w + xx]; if (q === M.EMPTY || q === M.WATER) mat[yy * w + xx] = M.BRICK; } }
+            addCache(px2, fy2 + depth + 1, 'vault', n); built = true;
+          }
+        }
+        if (!built && pick < 0.65 && room > 46) {
+          // the shrine
+          const half = 11 + Math.floor(R() * 7), steps = 2 + Math.floor(R() * 2), stepH = 2 + Math.floor(R() * 2), top = fy - steps * stepH;
+          for (let s2 = 0; s2 < steps; s2++) {
+            const hw = half - s2 * 3, y0 = fy - (s2 + 1) * stepH;
+            for (let xx = px - hw; xx <= px + hw; xx++) { const base = s2 === 0 ? this.floorBelow(xx, y0) : y0 + stepH; for (let yy = y0; yy < base; yy++) brick(xx, yy); }
+          }
+          const ph = 22 + Math.floor(R() * 8), broken = R();
+          for (const side of [-1, 1]) {
+            const qx = px + side * (half - 4), short = broken < 0.4 && side > 0 ? Math.floor(ph * (0.3 + R() * 0.4)) : ph;
+            const qb = this.floorBelow(qx, top - 1);
+            for (let yy = qb - 1; yy >= qb - short; yy--) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) < 2 || yy > qb - 3 || yy < qb - ph + 2) brick(qx + dx, yy);
+          }
+          if (broken >= 0.4) { const ly = top - ph - 1, gap = broken < 0.7 ? px + Math.floor((R() - 0.5) * half) : 1e9; for (let xx = px - half + 1; xx <= px + half - 1; xx++) if (Math.abs(xx - gap) > 3) for (let t = 0; t < 3; t++) brick(xx, ly - t); }
+          addCache(px, top, 'shrine', n); built = true;
+        }
+        if (!built && room > 30) {
+          // the fallen hall
+          const len = 16 + Math.floor(R() * 14), lx = px - (len >> 1), ly = this.floorBelow(lx + (len >> 1), fy - 4);
+          for (let xx = lx; xx <= lx + len; xx++) { const b2 = this.floorBelow(xx, ly - 6), tall = xx - lx < 3 ? 6 : 4; for (let yy = b2 - 1; yy >= b2 - tall; yy--) brick(xx, yy); }   // a pillar lying along the ground, its head a little higher
+          for (let k = 0; k < 2 + Math.floor(R() * 3); k++) {
+            const sx = px + Math.round((R() - 0.5) * n.rx * 1.2), sb = this.floorBelow(sx, Math.round(n.y)), sw = 3 + Math.floor(R() * 4), sh = 3 + Math.floor(R() * 5);
+            if (sb - n.y > n.ry + 6) continue;
+            for (let xx = sx; xx < sx + sw; xx++) { const b2 = this.floorBelow(xx, sb - sh); for (let yy = b2 - 1; yy >= sb - sh + Math.floor(hash(xx, 0, s + 96) * 3); yy--) brick(xx, yy); }
+          }
+          for (let k = 0; k < 20; k++) { const rx2 = px + Math.round((R() - 0.5) * n.rx * 1.4), rb = this.floorBelow(rx2, Math.round(n.y)); if (rb - n.y < n.ry + 6) { brick(rx2, rb - 1); if (R() < 0.4) brick(rx2 + 1, rb - 1); } }
+        }
+      }
+
+      // 10e. old works (v0.71), also built from rules with random sizes. Never in flooded regions.
+      // An old mine: a straight gallery dug from a chamber wall into the dirt, timbered (a real wooden beam in
+      // the roof every 16 cells; the posts under it are drawn behind, in `decor`, so they never block the way),
+      // sleepers in the floor, lanterns hanging from the beams, a coal seam where the digging stopped, and a
+      // cache at the end. A cold forge: a brick floor, a furnace with an open side and a broken chimney, a
+      // cache inside behind its coal (burn or blast the coal to reach it), and a brick bin heaped with coal.
+      this.decor = [];
+      const diggable = q => q === M.DIRT || q === M.MOSS || q === M.EARTH || q === M.COAL || q === M.CRYSTAL || q === M.MUD;
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival || n.rx < 30) continue;
+        const B = this.biomes[n.biome], wet = B.pool === 'WATER';
+        const roll = R();
+        if (wet && roll >= 0.13) continue;   // wet regions: flooded mines only, never a forge
+        // never beside magma: it would pour into a gallery or a furnace once the cave moves
+        let hot = false;
+        for (let yy = Math.round(n.y - n.ry - 10); yy <= n.y + n.ry + 30 && !hot; yy += 3) for (let xx = Math.round(n.x - n.rx - 30); xx <= n.x + n.rx + 30; xx += 3) if (xx > 0 && yy > 0 && xx < w && yy < h && mat[yy * w + xx] === M.MAGMA) { hot = true; break; }
+        if (hot) continue;
+        if (roll < 0.13) {
+          // the mine
+          const dir = R() < 0.5 ? -1 : 1, H = 18, fy0 = this.floorBelow(Math.round(n.x), Math.round(n.y));
+          if (fy0 - n.y > n.ry + 6) continue;
+          let x = Math.round(n.x), k = 0;
+          while (k++ < 260 && !SOLID[mat[(fy0 - 9) * w + x]]) x += dir;
+          if (k >= 260) continue;
+          const fy = this.floorBelow(x - dir * 3, fy0 - 12), want = 50 + Math.floor(R() * 70);
+          if (Math.abs(fy - fy0) > 30) continue;
+          let len = 0;
+          while (len < want) {
+            const xx = x + dir * len; let okc = xx > 24 && xx < w - 24 && fy - H > 24 && fy < h - 24;
+            for (let yy = fy - H; yy <= fy && okc; yy++) { const q = mat[yy * w + xx]; if (!(diggable(q) || q === M.EMPTY)) okc = false; }
+            for (let k = 1; k <= 6 && okc; k++) for (let yy = fy - H - 2; yy <= fy + 2; yy += 2) { const q = mat[yy * w + xx + dir * k]; if (q === M.MAGMA || q === M.WATER || q === M.ACID || q === M.OIL) { okc = false; break; } }   // stop well short of any liquid
+            if (!okc) break; len++;
+          }
+          // no liquid within 10 cells above, below or beyond the gallery: shorten it until there is none
+          const wetNear = L => { for (let t = -3; t < L + 8; t++) { const xx = x + dir * t; for (let yy = fy - H - 10; yy <= fy + 10; yy += 2) { const q = mat[yy * w + xx]; if (q === M.MAGMA || q === M.WATER || q === M.ACID || q === M.OIL) return true; } } return false; };
+          while (len >= 36 && wetNear(len)) len -= 6;
+          if (len < 36) continue;
+          for (let t = -3; t < len; t++) {
+            const xx = x + dir * t;
+            for (let yy = fy - H; yy < fy; yy++) if (t >= 0 || mat[yy * w + xx] !== M.ROCK) mat[yy * w + xx] = M.EMPTY;
+            if (t >= 0) mat[fy * w + xx] = t % 5 === 2 ? M.WOOD : M.DIRT;   // sleepers in the floor
+          }
+          for (let t = 8; t < len - 6; t += 16) {
+            const bx = x + dir * t;
+            for (let xx = bx - 4; xx <= bx + 4; xx++) { mat[(fy - H) * w + xx] = M.WOOD; mat[(fy - H + 1) * w + xx] = M.WOOD; }
+            this.decor.push({ kind: 'post', x: bx - 4, y0: fy - H + 2, y1: fy - 1, hold: [bx - 4, fy - H + 1] }, { kind: 'post', x: bx + 3, y0: fy - H + 2, y1: fy - 1, hold: [bx + 3, fy - H + 1] });
+            if ((t / 16 | 0) % 2 === 0) this.decor.push({ kind: 'lamp', x: bx, y: fy - H + 6, hold: [bx, fy - H + 1] });
+          }
+          const ex = x + dir * (len - 1);
+          for (let yy = fy - H - 4; yy <= fy + 3; yy++) for (let xx = ex - 6; xx <= ex + 6; xx++) { const dd = Math.hypot(xx - ex - dir * 4, (yy - (fy - H / 2)) * 0.7); if (dd < 9 && (mat[yy * w + xx] === M.DIRT || mat[yy * w + xx] === M.MOSS)) mat[yy * w + xx] = M.COAL; }
+          if (wet) {
+            // flooded: a sill across the mouth keeps the water in; it stands 7 deep, over the cache
+            for (let t = 0; t < 3; t++) for (let yy = fy - 8; yy < fy; yy++) mat[yy * w + x + dir * t] = M.DIRT;
+            for (let t = 3; t < len; t++) for (let yy = fy - 7; yy < fy; yy++) if (mat[yy * w + x + dir * t] === M.EMPTY) mat[yy * w + x + dir * t] = M.WATER;
+          }
+          addCache(x + dir * (len - 8), fy, wet ? 'flooded mine' : 'mine', n);
+        } else if (roll < 0.3) {
+          // the forge (a few spots on the floor, until one is flat, solid and high enough)
+          let px = 0, fy = 0, found = false;
+          for (let t = 0; t < 4 && !found; t++) {
+            px = Math.round(n.x + (R() - 0.5) * n.rx * (t ? 1 : 0.5)); fy = this.floorBelow(px, Math.round(n.y));
+            if (fy - n.y > n.ry + 6 || fy - ceilAbove(px, fy - 1) < 36) continue;
+            found = true;
+          }
+          if (!found) continue;
+          const half = 22 + Math.floor(R() * 6), side = R() < 0.5 ? -1 : 1;
+          let deep = true;   // on the chamber's own floor, not a floating ledge: solid ground under its whole width
+          for (let xx = px - half; xx <= px + half && deep; xx += 4) { const b = this.floorBelow(xx, fy - 8); if (Math.abs(b - fy) > 10) deep = false; for (let k = 1; k <= 10 && deep; k += 3) if (!SOLID[mat[(b + k) * w + xx]]) deep = false; }
+          for (let yy = fy - 40; yy <= fy + 12 && deep; yy += 3) for (let xx = px - half - 20; xx <= px + half + 20; xx += 3) if (mat[yy * w + xx] === M.MAGMA) { deep = false; break; }   // no magma near the forge
+          if (!deep) continue;
+          for (let xx = px - half; xx <= px + half; xx++) { const b = this.floorBelow(xx, fy - 12); if (Math.abs(b - fy) < 11) { brick(xx, b - 1); brick(xx, b - 2); } }
+          // the furnace: 21 wide, 18 tall, two-brick walls, open on the side facing the middle
+          const fx = px + side * (half - 11), fb = this.floorBelow(fx, fy - 14);
+          for (let yy = fb - 18; yy < fb; yy++) for (let xx = fx - 10; xx <= fx + 10; xx++) {
+            const wall = Math.abs(xx - fx) >= 9 || yy < fb - 16 || (yy < fb - 13 && Math.abs(xx - fx) >= 9 - (fb - 13 - yy));
+            const mouth = (xx - fx) * side >= 9 && yy >= fb - 11;
+            if (wall && !mouth) brick(xx, yy);
+            else if (!wall && yy >= fb - 6) { if (free(xx, yy)) mat[yy * w + xx] = M.COAL; }
+          }
+          const ch = 8 + Math.floor(R() * 14);
+          for (let yy = fb - 19; yy >= fb - 18 - ch; yy--) for (let xx = fx - 2; xx <= fx + 2; xx++) if (hash(xx, yy, s + 98) > 0.05) brick(xx, yy);
+          addCache(fx, fb - 1, 'forge', n);
+          // the coal bin at the other end
+          const cx = px - side * (half - 8), cb = this.floorBelow(cx, fy - 14);
+          for (let yy = cb - 9; yy < cb; yy++) for (let xx = cx - 8; xx <= cx + 8; xx++) {
+            if (Math.abs(xx - cx) >= 7 || yy >= cb - 1) brick(xx, yy);
+            else if (yy >= cb - 7 - Math.round(3 * (1 - Math.abs(xx - cx) / 7))) { if (free(xx, yy)) mat[yy * w + xx] = M.COAL; }
+          }
+          this.decor.push({ kind: 'lamp', x: cx + side * 11, y: cb - 5, hold: null });
+        }
+      }
+
+      // Hidden grottos (v0.74): a round pocket behind a chamber wall, lined with crystal, with a cache on its floor.
+      // The only sign is a little crystal in the chamber's own wall in front of it; you dig through to find it.
+      const solidDirt = q => q === M.DIRT || q === M.MOSS || q === M.EARTH || q === M.COAL || q === M.CRYSTAL;
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival || R() > 0.05) continue;
+        for (let t = 0; t < 6; t++) {
+          const an = R() * Math.PI * 2, r = 14 + Math.floor(R() * 5), pt = wallPoint(n, an, r + 6), gx = Math.round(pt.x), gy = Math.round(pt.y);
+          if (gx < r + 20 || gy < r + 20 || gx > w - r - 20 || gy > h - r - 20) continue;
+          let ok = true;
+          for (let yy = gy - r - 4; yy <= gy + r + 4 && ok; yy += 2) for (let xx = gx - r - 4; xx <= gx + r + 4 && ok; xx += 2) if (Math.hypot(xx - gx, yy - gy) <= r + 4 && !solidDirt(mat[yy * w + xx])) ok = false;
+          if (!ok) continue;
+          for (let yy = gy - r - 3; yy <= gy + r + 3; yy++) for (let xx = gx - r - 3; xx <= gx + r + 3; xx++) {
+            const d = Math.hypot(xx - gx, (yy - gy) * 1.15) + (noise(xx, yy, 4, s + 105) - 0.5) * 3;
+            const i = yy * w + xx;
+            if (d < r && yy < gy + r * 0.55) mat[i] = M.EMPTY;                                         // the pocket, with a flat-ish floor
+            else if (d < r + 2.5 && hash(xx >> 1, yy >> 1, s + 106) < 0.4) mat[i] = M.CRYSTAL;         // crystal clusters round its walls
+          }
+          const fy = this.floorBelow(gx, gy);
+          addCache(gx, fy, 'grotto', n);
+          const cl = wallPoint(n, an, 1);   // the sign: a few crystals in the chamber's wall, facing in
+          for (let yy = Math.round(cl.y) - 2; yy <= Math.round(cl.y) + 2; yy++) for (let xx = Math.round(cl.x) - 2; xx <= Math.round(cl.x) + 2; xx++) if (solidDirt(mat[yy * w + xx]) && hash(xx, yy, s + 107) < 0.5) mat[yy * w + xx] = M.CRYSTAL;
+          break;
+        }
+      }
+
+      // the generated cave starts at rest (pools drained, crumbs removed): nothing needs
+      // simulating until something touches it, which wakes its chunk
+      this.awake.fill(0);
+      this.dirty.fill(1);
+      this.explored = new Uint8Array(this.cw * this.ch);
+
+      // 11. where things start
+      this.nodes = nodes; this.edges = edges; this.hub = hub;
+      const spotIn = (n, tries, head, centreFirst = true) => {
+        for (let k = 0; k < tries; k++) {
+          const sp = this.standSpot(n.x + (k || !centreFirst ? (R() - 0.5) * n.rx * 1.2 : 0), n.y - n.ry * 0.3, head);
+          if (sp && sp.y < n.y + n.ry * 1.5) return sp;
+        }
+        return null;
+      };
+      this.spawn = spotIn(hub, 120, 22);
+      // fallback: search the hub on a grid for any spot with headroom
+      for (let gy = hub.y - hub.ry; !this.spawn && gy <= hub.y + hub.ry; gy += 6)
+        for (let gx = hub.x - hub.rx; !this.spawn && gx <= hub.x + hub.rx; gx += 6) this.spawn = this.standSpot(gx, gy, 20);
+      if (!this.spawn) this.spawn = { x: hub.x, y: this.floorBelow(hub.x, hub.y) };
+      this.dummySpots = [];
+      for (let k = 0; k < 40 && this.dummySpots.length < 2; k++) {
+        const sp = spotIn(hub, 1, 16, false);
+        if (sp && Math.abs(sp.x - this.spawn.x) > 24 && this.dummySpots.every(d => Math.abs(d.x - sp.x) > 20)) this.dummySpots.push(sp);
+      }
+      // enemies: a few per chamber (more further out), chosen by region and level
+      this.enemyHomes = [];
+      const EN = KData.enemies;
+      for (const n of nodes) {
+        if (n.hub || n.lair || n.arrival) continue;
+        const level = this.levelAt(n.x, n.y);
+        const count = this.deep ? Math.min(4, 1 + Math.floor((n.y - this.bandTop(n.band)) / KData.deep.band * 2.6) + (R() < 0.5 ? 1 : 0)) : Math.min(4, 1 + Math.floor(n.dist / 420) + (R() < 0.5 ? 1 : 0));
+        let wardens = 0;
+        for (let k = 0; k < count; k++) {
+          const pool = Object.keys(EN).filter(id => EN[id].spawn.from <= level && !(id === 'warden' && wardens));
+          const total = pool.reduce((t, id) => t + EN[id].spawn.weights[n.biome % 3], 0);
+          let r = R() * total, kind = pool[0];
+          for (const id of pool) { r -= EN[id].spawn.weights[n.biome % 3]; if (r <= 0) { kind = id; break; } }
+          let home = null;
+          if (kind === 'moth') {
+            // somewhere open in the upper part of the chamber
+            for (let t = 0; t < 10 && !home; t++) {
+              const x = Math.round(n.x + (R() - 0.5) * n.rx), y = Math.round(n.y - n.ry * (0.1 + R() * 0.4));
+              let clear = true;
+              for (let yy = y - 8; yy <= y + 8 && clear; yy += 2) for (let xx = x - 8; xx <= x + 8; xx += 2) if (SOLID[this.get(xx, yy)] || this.get(xx, yy) === M.WATER) { clear = false; break; }
+              if (clear) home = { x, y };
+            }
+          } else if (kind === 'spitter') {
+            // set into a side wall, facing into the chamber
+            const side = R() < 0.5 ? 1 : -1, an = (side > 0 ? 0 : Math.PI) + (R() - 0.5) * 0.6;
+            let x = n.x, y = n.y, t = 0;
+            while (t++ < 200 && !SOLID[this.get(Math.round(x), Math.round(y))]) { x += Math.cos(an); y += Math.sin(an); }
+            if (t < 200 && this.get(Math.round(x), Math.round(y)) !== M.WATER) home = { x: Math.round(x + side * 2), y: Math.round(y + 5), face: -side };
+          } else {
+            home = spotIn(n, 8, kind === 'warden' ? 18 : 10);
+            if (home && this.get(home.x, home.y - 2) !== M.EMPTY) home = null;
+          }
+          if (!home) continue;
+          if (kind === 'warden') wardens++;
+          this.enemyHomes.push({ ...home, level, kind, biome: n.biome });
+        }
+      }
+      const far = nodes.filter(n => !n.hub && n.dist > 220);
+      for (let i = far.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [far[i], far[j]] = [far[j], far[i]]; }
+      // Lodestones: one in the hub next to where you start, the rest spread through the cave
+      this.lodestones = [];
+      // v1.05: a Lodestone never stands in or under magma, acid or oil, and always on a floor
+      const dry = sp => { for (let yy = sp.y - 20; yy <= sp.y; yy += 2) for (let xx = sp.x - 10; xx <= sp.x + 10; xx += 2) { const q = mat[yy * w + xx]; if (q === M.MAGMA || q === M.ACID || q === M.OIL) return false; } return true; };
+      const stoneIn = (n, tries, head) => { for (let k = 0; k < tries; k++) { const sp = spotIn(n, 1, head, k === 0); if (sp && dry(sp)) return sp; } return null; };
+      let hubStone = null;
+      for (const dx of [-18, 18, -10, 10, -26, 26, 0]) { const sp = this.standSpot(this.spawn.x + dx, this.spawn.y - 4, 16); if (sp && Math.abs(sp.y - this.spawn.y) < 24 && dry(sp)) { hubStone = sp; break; } }
+      if (!hubStone) hubStone = { x: this.spawn.x, y: this.floorBelow(this.spawn.x, this.spawn.y - 4) };
+      this.lodestones.push({ id: 0, x: hubStone.x, y: hubStone.y, hub: true });
+      if (lairNode) {
+        // the chamber nearest the lair always gets a Lodestone
+        // the nearest chamber to the lair with room for one gets a Lodestone
+        const byDist = nodes.filter(n => !n.hub && !n.lair).sort((a, b) => Math.hypot(a.x - lairNode.x, a.y - lairNode.y) - Math.hypot(b.x - lairNode.x, b.y - lairNode.y));
+        for (const near of byDist.slice(0, 4)) {
+          const sp = stoneIn(near, 30, 16);
+          if (sp) { this.lodestones.push({ id: this.lodestones.length, x: sp.x, y: sp.y, nearLair: true }); break; }
+        }
+      }
+      if (this.deep) this.placeDeepStones(nodes, stoneIn, dry);
+      else for (const n of far) {
+        if (n.lair) continue;
+        if (this.lodestones.length >= C.lodestones) break;
+        if (this.lodestones.some(l => Math.hypot(l.x - n.x, l.y - n.y) < 260)) continue;
+        const sp = stoneIn(n, 12, 16);
+        if (sp) this.lodestones.push({ id: this.lodestones.length, x: sp.x, y: sp.y });
+      }
+      for (const l of this.lodestones) { l.region = this.biomes[this.biomeAt(l.x, l.y - 8)].name; l.level = this.levelAt(l.x, l.y); }
+      // The waking hall (v0.73): the hub is what is left of an old hall. Brick paving round where the golem wakes,
+      // and behind it (world.decor, drawn only on the back wall, never solid) columns with lanterns and torn
+      // banners hanging from the roof. Every hall is laid out from the seed, so no two are the same.
+      {
+        const Hh = this.hall, sx = (Hh.x0 + Hh.x1) >> 1, sy = Hh.floor, half = (Hh.x1 - Hh.x0) >> 1;
+        for (let xx = Hh.x0 + 4; xx <= Hh.x1 - 4; xx++) {
+          const b = this.floorBelow(xx, sy - 20);
+          if (Math.abs(b - sy) > 3) continue;
+          for (let k = 0; k < 2; k++) { const q = mat[(b + k) * w + xx]; if (q === M.DIRT || q === M.MOSS || q === M.EARTH) mat[(b + k) * w + xx] = M.BRICK; }
+        }
+        const gap = 30 + Math.floor(R() * 8);
+        for (let k = -3; k <= 3; k++) {
+          if (!k) continue;
+          const cx = sx + k * gap, fb = this.floorBelow(cx, sy - 20);
+          if (Math.abs(cx - sx) > half - 6 || Math.abs(fb - sy) > 3) continue;
+          const top = Math.max(ceilAbove(cx, sy - 20) + 1, fb - 64);
+          if (fb - top < 24) continue;
+          const broken = R() < 0.35 ? Math.floor((fb - top) * (0.35 + R() * 0.3)) : 0;
+          this.decor.push({ kind: 'column', x: cx - 4, w: 9, y0: top + broken, y1: fb - 1, cap: !broken });
+          if (!broken && R() < 0.7) this.decor.push({ kind: 'lamp', x: cx, y: fb - 24, hold: null });
+          if (Math.abs(k) < 3 && R() < 0.6) {
+            const bx = cx + Math.round(gap / 2), roof = ceilAbove(bx, fb - 1);
+            if (fb - roof > 40) this.decor.push({ kind: 'banner', x: bx - 3, y0: roof + 1, len: 16 + Math.floor(R() * 12), col: R() < 0.5 ? [120, 46, 52] : [52, 60, 110], seed: Math.floor(R() * 1000) });
+          }
+        }
+      }
+
+      // v1.05: last of all, once every later step has had its say:
+      // the lair's lake is sealed all round and underneath with rock (tunnels, seams and set pieces made after the lake could
+      // leave gaps under it, and it drained for ever)
+      for (const L of this.deep ? this.lairs : this.lair ? [this.lair] : []) {
+        const x0 = Math.max(12, Math.floor(L.x - L.rx * 1.2) - 6), x1 = Math.min(w - 13, Math.ceil(L.x + L.rx * 1.2) + 6), y0 = L.surface, y1 = Math.min(h - 13, Math.ceil(L.y + L.ry * 1.75) + 6);
+        const seal = [];
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const i = y * w + x, m = mat[i];
+          if (m === M.MAGMA || m === M.ROCK || HARD[m]) continue;
+          let near = false;
+          for (let dy = -4; dy <= 4 && !near; dy++) for (let dx = -4; dx <= 4; dx++) if (mat[i + dy * w + dx] === M.MAGMA && this.life[i + dy * w + dx] === 255) { near = true; break; }
+          if (near) seal.push(i);
+        }
+        for (const i of seal) { mat[i] = M.ROCK; this.life[i] = 0; }
+      }
+      // specks left by the last steps (shelves under high caches are 13 cells and stay)
+      { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
+      this.stampStones(false);
+      // v1.05: and each Lodestone stands on the floor as it now is (after the specks have gone)
+      for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
+      if (this.deep) this.layBedrock();   // v2.0: last, so nothing made after it can cut through
+      this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
+      this.broken.length = 0;   // crystal crumbled while the cave was made gives no shards
+    }
+
+    // The old cave (v0.24 to v1.27): chambers round a hub in the middle, difficulty by distance from it.
+    layoutCave(R, s) {
+      const { w, h } = this, mat = this.mat, C = KData.cave;
 
       // 1. dirt everywhere, with large rock masses
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -761,570 +1305,259 @@ const KWorld = (() => {
       // 8b. the Emberwyrm's lair: the biggest far Ember chamber becomes a great hall with a magma lake
       const lairNode = nodes.filter(n => n.biome === 2 && n.dist > 750).sort((a, b) => b.rx * b.ry - a.rx * a.ry)[0];
       this.lair = null;
-      if (lairNode) {
-        const n = lairNode;
+      if (lairNode) this.lair = this.buildLair(lairNode, s, KData.acts[this.act].boss);
+      return { hub, nodes, edges, lairNode };
+    }
+
+    // A boss's lair (v0.40, made a function in v2.0 so the deep world's three arenas use it): a great hall with a magma
+    // lake, a rock rim round the lake, and ledges to fight from.
+    buildLair(n, s, boss) {
+      const { w, h } = this, mat = this.mat;
         n.lair = true; n.rx = Math.max(n.rx, 185); n.ry = Math.max(n.ry, 82);
-        n.x = Math.max(n.rx + 30, Math.min(w - n.rx - 30, n.x)); n.y = Math.max(n.ry + 40, Math.min(h - n.ry * 2 - 30, n.y));
-        for (let y = Math.floor(n.y - n.ry * 1.2); y <= n.y + n.ry * 1.9; y++) for (let x = Math.floor(n.x - n.rx * 1.2); x <= n.x + n.rx * 1.2; x++) {
-          if (x < 12 || y < 12 || x >= w - 12 || y >= h - 12) continue;
-          const ex = (x - n.x) / n.rx, ey = (y - n.y) / n.ry;
-          const bey = (y - (n.y + n.ry * 0.8)) / (n.ry * 0.9), bex = (x - n.x) / (n.rx * 0.9);
-          if (ex * ex + ey * ey + (noise(x, y, 11, s + 3) - 0.5) * 0.3 < 1 || bex * bex + bey * bey < 1) mat[y * w + x] = M.EMPTY;
+      n.x = Math.max(n.rx + 30, Math.min(w - n.rx - 30, n.x)); n.y = Math.max(n.ry + 40, Math.min(h - n.ry * 2 - 30, n.y));
+      for (let y = Math.floor(n.y - n.ry * 1.2); y <= n.y + n.ry * 1.9; y++) for (let x = Math.floor(n.x - n.rx * 1.2); x <= n.x + n.rx * 1.2; x++) {
+        if (x < 12 || y < 12 || x >= w - 12 || y >= h - 12) continue;
+        const ex = (x - n.x) / n.rx, ey = (y - n.y) / n.ry;
+        const bey = (y - (n.y + n.ry * 0.8)) / (n.ry * 0.9), bex = (x - n.x) / (n.rx * 0.9);
+        if (ex * ex + ey * ey + (noise(x, y, 11, s + 3) - 0.5) * 0.3 < 1 || bex * bex + bey * bey < 1) mat[y * w + x] = M.EMPTY;
+      }
+      // the lake: every open cell below the chamber's middle, inside a box
+      const lx0 = Math.max(12, Math.floor(n.x - n.rx * 1.2)), lx1 = Math.min(w - 13, Math.ceil(n.x + n.rx * 1.2));
+      const ly0 = Math.floor(n.y + n.ry * 0.15), ly1 = Math.min(h - 13, Math.ceil(n.y + n.ry * 1.75));
+      for (let y = ly0; y <= ly1; y++) for (let x = lx0; x <= lx1; x++) {
+        const i = y * w + x;
+        if (mat[i] === M.EMPTY) { mat[i] = M.MAGMA; this.life[i] = 255; }
+      }
+      // a rock rim 3 cells thick around the magma (so digging cannot drain it), and
+      // tunnel mouths at the box's edge sealed with rock
+      for (let y = ly0 - 3; y <= ly1 + 3; y++) for (let x = lx0 - 3; x <= lx1 + 3; x++) {
+        const i = y * w + x;
+        if (mat[i] !== M.DIRT && mat[i] !== M.MOSS && mat[i] !== M.EMPTY) continue;
+        if (mat[i] === M.EMPTY && y < ly0) continue;
+        let nearMagma = false;
+        for (let k = 1; k <= 3 && !nearMagma; k++) for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]]) if (mat[i + dy * w + dx] === M.MAGMA) { nearMagma = true; break; }
+        if (nearMagma) mat[i] = M.ROCK;
+      }
+      // ledges above the lake to fight from
+      for (const [fx, fy, fr] of [[-0.72, -0.2, 16], [-0.4, -0.5, 17], [0, -0.25, 18], [0.4, -0.5, 17], [0.72, -0.2, 16], [0, -0.72, 15], [-0.2, -0.06, 7], [0.2, -0.06, 7], [-0.55, -0.02, 7], [0.55, -0.02, 7]]) {
+        const lx = n.x + fx * n.rx, ly = n.y + fy * n.ry;
+        for (let y = Math.floor(ly - 4); y <= ly + 4; y++) for (let x = Math.floor(lx - fr - 2); x <= lx + fr + 2; x++) {
+          const ex = (x - lx) / fr, ey = (y - ly) / 3.5;
+          if (ex * ex + ey * ey < 1 && mat[y * w + x] === M.EMPTY) mat[y * w + x] = M.DIRT;
         }
-        // the lake: every open cell below the chamber's middle, inside a box
-        const lx0 = Math.max(12, Math.floor(n.x - n.rx * 1.2)), lx1 = Math.min(w - 13, Math.ceil(n.x + n.rx * 1.2));
-        const ly0 = Math.floor(n.y + n.ry * 0.15), ly1 = Math.min(h - 13, Math.ceil(n.y + n.ry * 1.75));
-        for (let y = ly0; y <= ly1; y++) for (let x = lx0; x <= lx1; x++) {
-          const i = y * w + x;
-          if (mat[i] === M.EMPTY) { mat[i] = M.MAGMA; this.life[i] = 255; }
+      }
+      return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: Math.floor(n.y + n.ry * 0.15), level: this.levelAt(n.x, n.y), boss };
+          }
+
+    // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------
+    // Lodestones, eight a band: band 1's first is the waking hall's; then where each band is entered, one by each arena's
+    // door, and the rest along the main ways and through the band, 250 apart, never near the arena or the floor.
+    placeDeepStones(nodes, stoneIn, dry) {
+      if (this.lodestones[0]) this.lodestones[0].band = 0;
+      const D = KData.deep, far = (b, sp) => this.lodestones.every(l => Math.hypot(l.x - sp.x, l.y - sp.y) >= 250);
+      const ok = (b, sp) => sp && sp.y < this.bandTop(b) + D.band - D.floor - 90 && !this.lairs.some(L => Math.abs(sp.x - L.x) < L.rx * 1.2 + 120 && sp.y > L.y - L.ry * 2.4 && sp.y < L.y + L.ry * 2.4) && far(b, sp);
+      for (let b = 0; b < 3; b++) {
+        const L = this.lairs[b], mine = n => n.band === b && !n.hub && !n.lair, toL = n => Math.hypot(n.x - L.x, n.y - L.y);
+        const order = [...nodes.filter(n => mine(n) && n.arrival), ...nodes.filter(n => mine(n) && n.way != null).sort((p, q) => toL(p) - toL(q)).slice(0, 3),
+          ...nodes.filter(n => mine(n) && n.way != null).sort((p, q) => p.y - q.y), ...nodes.filter(n => mine(n) && n.way == null && !n.arrival).sort((p, q) => (p.x * 7 + p.y * 13) % 97 - (q.x * 7 + q.y * 13) % 97)];
+        let door = false;
+        for (const n of order) {
+          if (this.lodestones.filter(l => l.band === b).length >= D.lodestones) break;
+          let sp = stoneIn(n, n.arrival ? 40 : 14, n.arrival ? 12 : 16);
+          if (n.arrival && !ok(b, sp)) sp = { x: Math.round(n.x), y: this.floorBelow(n.x, n.y) };   // where a band is entered always has one (its pavilion clears the room)
+          if (!n.arrival && !ok(b, sp)) continue;
+          const l = { id: this.lodestones.length, x: sp.x, y: sp.y, band: b };
+          if (n.arrival) l.arrival = true; else if (!door && n.way != null && toL(n) < 700) { l.door = true; door = true; }
+          this.lodestones.push(l);
         }
-        // a rock rim 3 cells thick around the magma (so digging cannot drain it), and
-        // tunnel mouths at the box's edge sealed with rock
-        for (let y = ly0 - 3; y <= ly1 + 3; y++) for (let x = lx0 - 3; x <= lx1 + 3; x++) {
-          const i = y * w + x;
-          if (mat[i] !== M.DIRT && mat[i] !== M.MOSS && mat[i] !== M.EMPTY) continue;
-          if (mat[i] === M.EMPTY && y < ly0) continue;
-          let nearMagma = false;
-          for (let k = 1; k <= 3 && !nearMagma; k++) for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]]) if (mat[i + dy * w + dx] === M.MAGMA) { nearMagma = true; break; }
-          if (nearMagma) mat[i] = M.ROCK;
+      }
+      if (this.lodestones[0]) this.lodestones[0].band = 0;
+    }
+    bandAt(y) { const D = KData.deep; return Math.max(0, Math.min(2, Math.floor((y - D.top) / D.band))); }
+    bandTop(b) { return KData.deep.top + b * KData.deep.band; }
+    // which of the nine regions: the band by depth, then its three in depth order, with a wavy boundary
+    regionAt(x, y, s) {
+      const D = KData.deep; if (y < D.top) return 0;
+      const b = this.bandAt(y), t = (y - this.bandTop(b)) / D.band + (noise(x, y, 150, s + 31) - 0.5) * 0.16 + (noise(x, y, 40, s + 32) - 0.5) * 0.05;
+      return b * 3 + (t < D.breaks[0] ? 0 : t < D.breaks[1] ? 1 : 2);
+    }
+    // Three bands one under another, each from its own stream of chance (so tuning one does not reshuffle another).
+    // In each, two main ways wander down from where the band is entered to its arena, swinging from side to side;
+    // chambers fill the width; tunnels join them in a tree that never goes through the arena, with loops.
+    layoutDeep(R, s) {
+      const { w, h } = this, mat = this.mat, C = KData.cave, D = KData.deep, A = D.arena;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const n = noise(x, y, 95, s + 1) * 0.65 + noise(x, y, 24, s + 2) * 0.35;
+        mat[y * w + x] = n > 0.66 ? M.ROCK : M.DIRT;
+      }
+      const bw = w >> 4, bh = h >> 4; this.bw = bw; this.biomeMap = new Uint8Array(bw * bh);
+      for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) this.biomeMap[by * bw + bx] = this.regionAt(bx * 16 + 8, by * 16 + 8, s);
+      const disc = (cx, cy, r, m) => {
+        for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+          if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+          const dx = x - cx, dy = y - cy; if (dx * dx + dy * dy <= r * r) mat[y * w + x] = m;
         }
-        // ledges above the lake to fight from
-        for (const [fx, fy, fr] of [[-0.72, -0.2, 16], [-0.4, -0.5, 17], [0, -0.25, 18], [0.4, -0.5, 17], [0.72, -0.2, 16], [0, -0.72, 15], [-0.2, -0.06, 7], [0.2, -0.06, 7], [-0.55, -0.02, 7], [0.55, -0.02, 7]]) {
-          const lx = n.x + fx * n.rx, ly = n.y + fy * n.ry;
-          for (let y = Math.floor(ly - 4); y <= ly + 4; y++) for (let x = Math.floor(lx - fr - 2); x <= lx + fr + 2; x++) {
-            const ex = (x - lx) / fr, ey = (y - ly) / 3.5;
-            if (ex * ex + ey * ey < 1 && mat[y * w + x] === M.EMPTY) mat[y * w + x] = M.DIRT;
+      };
+      const hub = { x: w >> 1, y: D.top + 74, rx: 110, ry: 44, hub: true, band: 0 };
+      this.hub = hub;
+      const nodes = [hub], edges = [];
+      this.lairs = []; this.gates = [];
+      let entry = hub;
+      for (let b = 0; b < 3; b++) {
+        const Rb = makeRng((this.seed ^ Math.imul(b + 1, 0x51ed270b)) >>> 0), y0 = this.bandTop(b), yFloor = y0 + D.band - D.floor;
+        const ar = { x: Math.round(w * 0.28 + Rb() * w * 0.44), y: Math.round(yFloor - A.ry * 1.9 - 16), rx: A.rx, ry: A.ry, lair: true, band: b };
+        const band = [entry];
+        if (entry !== hub) nodes.push(entry);
+        const ways = [[], []];
+        ways.forEach((way, k) => {
+          for (let i = 1; i <= 6; i++) {
+            const left = (i + k) % 2 === 0, y = entry.y + (ar.y - 70 - entry.y) * i / 7 + (Rb() - 0.5) * 50;
+            const x = left ? 150 + Rb() * (w * 0.4 - 150) : w * 0.6 + Rb() * (w * 0.4 - 150);
+            const n = { x, y, rx: 34 + Rb() * 34, ry: 20 + Rb() * 16, band: b, way: k };
+            way.push(n); nodes.push(n); band.push(n);
+          }
+        });
+        nodes.push(ar); band.push(ar);
+        const keepOut = (x, y) => (Math.abs(x - ar.x) < ar.rx * 1.7 && y > ar.y - ar.ry * 2.2) || (b === 0 && Math.abs(x - hub.x) < 220 && y < hub.y + 100) || (b > 0 && Math.hypot(x - entry.x, y - entry.y) < 140);
+        for (let tries = 0; tries < 8000 && band.length < D.chambers; tries++) {
+          const x = 110 + Rb() * (w - 220), y = y0 + 60 + Rb() * (yFloor - 110 - y0 - 60);
+          if (keepOut(x, y) || band.some(n => Math.hypot(n.x - x, (n.y - y) * 1.3) < D.spacing)) continue;
+          const n = { x, y, rx: 30 + Rb() * 40, ry: 20 + Rb() * 20, band: b }; nodes.push(n); band.push(n);
+        }
+        const idx = n => nodes.indexOf(n), have = new Set(), key = (a, c) => a < c ? a + ',' + c : c + ',' + a;
+        const dd = (p, q) => Math.hypot(p.x - q.x, (p.y - q.y) * 1.2);
+        const link = (p, q, main) => { const a = idx(p), c = idx(q), k = key(a, c); if (have.has(k)) return; have.add(k); edges.push({ a, b: c, d: dd(p, q), main, band: b }); };
+        for (const way of ways) { let prev = entry; for (const n of way) { link(prev, n, true); prev = n; } link(prev, ar, true); }
+        link(ways[0][2], ways[1][2], true); link(ways[0][4], ways[1][4], true);   // the two ways meet twice
+        const inTree = new Set([entry, ...ways[0], ...ways[1], ar]);
+        while (inTree.size < band.length) {
+          let best = null;
+          for (const p of inTree) { if (p === ar) continue; for (const q of band) { if (inTree.has(q)) continue; const d = dd(p, q); if (!best || d < best.d) best = { p, q, d }; } }
+          inTree.add(best.q); link(best.p, best.q, false);
+        }
+        for (const p of band) {
+          if (p === ar || p === entry) continue;
+          const near = band.filter(q => q !== p && q !== ar && q !== entry).sort((q1, q2) => dd(p, q1) - dd(p, q2) || idx(q1) - idx(q2)).slice(0, 3);
+          for (const q of near) if (dd(p, q) < 330 && Rb() < C.loopChance * 0.6) link(p, q, false);
+        }
+        // carve this band: tunnels, then chambers with ledges in the big ones, then dirt plugs in a few tunnels
+        for (const e of edges) {
+          if (e.band !== b) continue;
+          const P = nodes[e.a], Q = nodes[e.b], len = Math.hypot(Q.x - P.x, Q.y - P.y), nx = -(Q.y - P.y) / len, ny = (Q.x - P.x) / len;
+          const amp = Math.min(45, len * 0.18) * (Rb() - 0.5) * 2, waves = 1 + ((Rb() * 2) | 0), ph = Rb() * 6, rad = C.tunnel[0] + Rb() * (C.tunnel[1] - C.tunnel[0]);
+          e.path = [];
+          for (let d = 0; d <= len; d += 3) {
+            const f = d / len, off = amp * Math.sin(f * Math.PI) * Math.sin(f * Math.PI * waves + ph);
+            const x = P.x + (Q.x - P.x) * f + nx * off, y = P.y + (Q.y - P.y) * f + ny * off, r = rad + (noise(x, y, 17, s + 4) - 0.5) * 7;
+            disc(x, y, r, M.EMPTY); e.path.push([x, y, r]);
           }
         }
-        this.lair = { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: Math.floor(n.y + n.ry * 0.15), level: this.levelAt(n.x, n.y), boss: KData.acts[this.act].boss };
-      }
-
-      // 9. pools in chambers (water in the Drowned Galleries, magma in the Ember Veins)
-      for (const n of nodes) {
-        const B = BIOMES[n.biome];
-        if (n.lair || !B.pool || R() < 0.25) continue;
-        // poolFrom: where the surface sits, from the chamber's top (0) to its bottom (1)
-        const pm = M[B.pool];
-        // dig a basin into the floor, below where the tunnels join, so the pool holds
-        const bx = n.x, by = n.y + n.ry * 0.85, brx = n.rx * 0.75, bry = n.ry * (pm === M.WATER ? 0.55 : 0.35);
-        for (let y = Math.floor(by - bry); y <= by + bry; y++) for (let x = Math.floor(bx - brx); x <= bx + brx; x++) {
-          if (x < 8 || y < 8 || x >= w - 8 || y >= h - 8) continue;
-          const ex = (x - bx) / brx, ey = (y - by) / bry;
-          if (ex * ex + ey * ey + (noise(x, y, 6, s + 9) - 0.5) * 0.3 < 1 && mat[y * w + x] !== M.ROCK) mat[y * w + x] = M.EMPTY;
-        }
-        for (let y = Math.floor(n.y + n.ry * (2 * B.poolFrom - 1)); y <= n.y + n.ry * 1.6; y++)
-          for (let x = Math.floor(n.x - n.rx * 1.4); x <= n.x + n.rx * 1.4; x++) {
+        for (const n of band) {
+          if (n.lair) continue;
+          for (let y = Math.floor(n.y - n.ry * 1.4); y <= n.y + n.ry * 1.4; y++) for (let x = Math.floor(n.x - n.rx * 1.4); x <= n.x + n.rx * 1.4; x++) {
             if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
             const ex = (x - n.x) / n.rx, ey = (y - n.y) / n.ry;
-            const bex = (x - bx) / brx, bey = (y - by) / bry;
-            if ((ex * ex + ey * ey < 1.05 || bex * bex + bey * bey < 1.1) && mat[y * w + x] === M.EMPTY) { mat[y * w + x] = pm; this.life[y * w + x] = 255; }
+            if (ex * ex + ey * ey + (noise(x, y, 11, s + 3) - 0.5) * 0.6 < 1) mat[y * w + x] = M.EMPTY;
           }
-        n.pooled = true;
-        // drain the pool down to its lowest opening, so it starts at rest instead of leaking for a minute
-        const x0 = Math.max(2, Math.floor(n.x - n.rx * 1.5)), x1 = Math.min(w - 3, Math.ceil(n.x + n.rx * 1.5));
-        const y0 = Math.max(2, Math.floor(n.y - n.ry * 1.5)), y1 = Math.min(h - 3, Math.ceil(n.y + n.ry * 1.6));
-        for (let pass = 0, changed = true; changed && pass < 400; pass++) {
-          changed = false;
-          for (let y = y1; y >= y0; y--) for (let x = x0; x <= x1; x++) {
-            const i = y * w + x;
-            if (mat[i] !== pm) continue;
-            if (mat[i + w] === M.EMPTY || mat[i - 1] === M.EMPTY || mat[i + 1] === M.EMPTY) { mat[i] = M.EMPTY; this.life[i] = 0; changed = true; }
-          }
-        }
-      }
-
-      // 10. lichen on floors and hanging from ceilings; mud patches in wet regions
-      for (let y = 6; y < h - 6; y++) for (let x = 5; x < w - 5; x++) {
-        const i = y * w + x;
-        if (mat[i] !== M.DIRT) continue;
-        const B = BIOMES[this.biomeMap[(y >> 4) * bw + (x >> 4)]];
-        if (mat[i - w] === M.EMPTY) {
-          if (R() < B.mud) { mat[i] = M.MUD; if (mat[i + w] === M.DIRT) mat[i + w] = M.MUD; }
-          else if (R() < B.lichen) { mat[i] = M.MOSS; if (R() < 0.4 && mat[i + w] === M.DIRT) mat[i + w] = M.MOSS; }
-        } else if (mat[i + w] === M.EMPTY && R() < B.hang) {
-          const len = 1 + ((R() * 4) | 0);
-          for (let k = 1; k <= len && mat[i + k * w] === M.EMPTY; k++) mat[i + k * w] = M.MOSS;
-        }
-      }
-      // 10b. crystal veins in chamber walls, and a few deeper in the dirt
-      const T = KData.treasure;
-      const blob = (cx, cy, r, m, onlyIn) => {
-        for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
-          if (x < 10 || y < 10 || x >= w - 10 || y >= h - 10) continue;
-          const dx = x - cx, dy = y - cy;
-          if (dx * dx + dy * dy + (noise(x, y, 3, s + 12) - 0.5) * r * 2 > r * r) continue;
-          const i = y * w + x;
-          if (!onlyIn || onlyIn.includes(mat[i])) mat[i] = m;
-        }
-      };
-      const wallPoint = (n, an, extra) => {
-        // walk out from the chamber's centre to its wall, then a little further
-        let x = n.x, y = n.y, k = 0;
-        while (k++ < 160 && mat[Math.round(y) * w + Math.round(x)] !== M.DIRT && mat[Math.round(y) * w + Math.round(x)] !== M.ROCK) { x += Math.cos(an); y += Math.sin(an); }
-        return { x: x + Math.cos(an) * extra, y: y + Math.sin(an) * extra };
-      };
-      for (const n of nodes) {
-        if (n.hub || R() > T.veinChance) continue;
-        const pt = wallPoint(n, R() * Math.PI * 2, 2);
-        blob(pt.x, pt.y, 3 + R() * 3, M.CRYSTAL, [M.DIRT, M.ROCK, M.MOSS]);
-      }
-      for (let k = 0; k < T.extraVeins; k++) {
-        const x = 40 + R() * (w - 80), y = 40 + R() * (h - 80);
-        if (mat[(y | 0) * w + (x | 0)] === M.DIRT) blob(x, y, 2 + R() * 3, M.CRYSTAL, [M.DIRT]);
-      }
-
-      for (let i = 0; i < mat.length; i++) this.shade[i] = (R() * 255) | 0;
-      this.cleanup(0, 0, w, h, M.EMPTY); // no crumbs in the starting cave
-
-      // 10b. what each region's chambers hold (biome.feat: the chance of each for one chamber): wooden props
-      // standing in the chamber, and seams and pockets in the dirt just outside it that are found by digging
-      // or set off by a spell: coal, oil, marsh gas, ice, acid.
-      const seam = (bx, by, r, into) => {
-        for (let yy = Math.floor(by - r); yy <= by + r; yy++) for (let xx = Math.floor(bx - r); xx <= bx + r; xx++) {
-          if (xx < 12 || yy < 12 || xx >= w - 12 || yy >= h - 12) continue;
-          const dd = Math.hypot(xx - bx, yy - by) + (hash(xx, yy, s + 71) - 0.5) * 3;
-          if (dd < r && mat[yy * w + xx] === M.DIRT) mat[yy * w + xx] = into;
-        }
-      };
-      for (const n of nodes) {
-        if (n.hub || n.lair) continue;
-        const F = this.biomes[n.biome].feat || {};
-        const beside = r => { const an = R() * Math.PI * 2; return [n.x + Math.cos(an) * (n.rx + r * 0.7), n.y + Math.sin(an) * (n.ry + r * 0.7)]; };
-        if (R() < (F.wood || 0)) {
-          // a plank on two posts, or a single prop from floor to roof
-          const px = Math.round(n.x + (R() - 0.5) * n.rx), fy = this.floorBelow(px, Math.round(n.y));
-          if (R() < 0.5) { for (let yy = fy; yy > fy - 90 && mat[yy * w + px] === M.EMPTY; yy--) for (const dx of [-1, 0, 1]) if (mat[yy * w + px + dx] === M.EMPTY) mat[yy * w + px + dx] = M.WOOD; }
-          else {
-            const len = 14 + Math.floor(R() * 16), top = fy - 14 - Math.floor(R() * 10);
-            for (let xx = px - len; xx <= px + len; xx++) for (let t = 0; t < 3; t++) if (mat[(top + t) * w + xx] === M.EMPTY) mat[(top + t) * w + xx] = M.WOOD;
-            for (const ex of [px - len + 2, px + len - 2]) for (let yy = top + 3; yy < top + 60 && mat[yy * w + ex] === M.EMPTY; yy++) { mat[yy * w + ex] = M.WOOD; if (mat[yy * w + ex + 1] === M.EMPTY) mat[yy * w + ex + 1] = M.WOOD; }
-          }
-        }
-        if (R() < (F.coal || 0)) { const [bx, by] = beside(6); seam(bx, by, 5 + R() * 4, M.COAL); }
-        if (R() < (F.oil || 0)) { const [bx, by] = beside(7); seam(bx, by, 5 + R() * 3, M.OIL); }
-        if (R() < (F.gas || 0)) { const bx = n.x + (R() - 0.5) * n.rx, by = n.y - n.ry - 8 - R() * 6; seam(bx, by, 5 + R() * 4, M.GAS); }
-        if (R() < (F.ice || 0)) {   // never near magma: ice and magma do not share a cave
-          const [bx, by] = beside(9); let hot = false;
-          for (let k = 0; k < 160 && !hot; k++) { const an = k * 2.4, rr = 8 + (k % 16) * 6; if (mat[Math.round(by + Math.sin(an) * rr) * w + Math.round(bx + Math.cos(an) * rr)] === M.MAGMA) hot = true; }
-          if (!hot) seam(bx, by, 8 + R() * 7, M.ICE);
-        }
-        if (R() < (F.acid || 0)) { const [bx, by] = beside(7); seam(bx, by, 5 + R() * 3, M.ACID); }
-      }
-      // Pockets of oil, gas and acid are sealed: where one would open into the cave it keeps a skin of dirt,
-      // so nothing leaks (or keeps the sand awake) until somebody breaks in.
-      const skin = [];
-      for (let i = w; i < mat.length - w; i++) { const m = mat[i]; if ((m === M.GAS || m === M.OIL || m === M.ACID) && (mat[i - 1] === M.EMPTY || mat[i + 1] === M.EMPTY || mat[i - w] === M.EMPTY || mat[i + w] === M.EMPTY)) skin.push(i); }
-      for (const i of skin) mat[i] = M.DIRT;
-      // v0.67: old works in the bigger chambers. A ruined brick wall standing on the floor, with an arched doorway
-      // a golem fits through and a broken top, sometimes with a pillar beside it; and wooden truss bridges across
-      // wide chambers, always with a gap broken out of them so they never close a way up or down.
-      const put = (xx, yy, m) => { if (xx > 12 && yy > 12 && xx < w - 12 && yy < h - 12 && mat[yy * w + xx] === M.EMPTY) mat[yy * w + xx] = m; };
-      for (const n of nodes) {
-        if (n.hub || n.lair) continue;
-        const F = this.biomes[n.biome].feat || {};
-        if (n.rx >= 30 && R() < (F.ruin ?? 0.16)) {
-          const px = Math.round(n.x + (R() - 0.5) * n.rx * 0.7), fy = this.floorBelow(px, Math.round(n.y));
-          if (fy - n.y < n.ry + 6) {
-            const half = 10 + Math.floor(R() * 9), H = 28 + Math.floor(R() * 12), dw = 6, dh = 20;
-            for (let xx = px - half; xx <= px + half; xx++) {
-              const cut = H - Math.floor(hash(xx >> 2, 0, s + 91) * 6) - (Math.abs(xx - px) > half - 3 ? Math.floor(R() * 8) : 0);   // a ragged, broken top
-              const base = this.floorBelow(xx, fy - H);
-              for (let yy = base - 1; yy >= fy - cut; yy--) {
-                const dx = xx - px, up = fy - yy;
-                const inDoor = Math.abs(dx) <= dw && (up <= dh - dw || dx * dx + (up - (dh - dw)) * (up - (dh - dw)) <= dw * dw);
-                if (inDoor || hash(xx >> 1, yy >> 1, s + 92) < 0.04) continue;
-                put(xx, yy, M.BRICK);
-              }
-            }
-            if (R() < 0.6) {   // a pillar, with a wider foot and head
-              const qx = px + (R() < 0.5 ? -1 : 1) * (half + 10 + Math.floor(R() * 16)), qf = this.floorBelow(qx, Math.round(n.y)), ph = 18 + Math.floor(R() * 22);
-              if (qf - n.y < n.ry + 6) for (let yy = qf - 1; yy >= qf - ph; yy--) {
-                const wide = yy >= qf - 3 || yy <= qf - ph + 2 ? 4 : 2;
-                for (let xx = qx - wide; xx <= qx + wide; xx++) put(xx, yy, M.BRICK);
+          if (n.rx > 50 && !n.hub && !n.arrival) {
+            const count = 1 + (Rb() < 0.5);
+            for (let k = 0; k < count; k++) {
+              const lx = n.x + (Rb() - 0.5) * n.rx * 1.1, ly = n.y + (Rb() - 0.2) * n.ry * 0.6, lrx = 12 + Rb() * 10, lry = 3 + Rb() * 1.5;
+              for (let y = Math.floor(ly - lry - 2); y <= ly + lry + 2; y++) for (let x = Math.floor(lx - lrx - 3); x <= lx + lrx + 3; x++) {
+                const ex = (x - lx) / lrx, ey = (y - ly) / lry;
+                if (ex * ex + ey * ey + (noise(x, y, 4, s + 7) - 0.5) * 0.5 < 1 && mat[y * w + x] === M.EMPTY) mat[y * w + x] = M.DIRT;
               }
             }
           }
         }
-        if (n.rx >= 40 && R() < (F.bridge ?? 0.22)) {
-          const yb = Math.round(n.y + n.ry * 0.1);
-          let xl = Math.round(n.x), xr = xl;
-          while (xl > n.x - 240 && mat[yb * w + xl] === M.EMPTY) xl--;
-          while (xr < n.x + 240 && mat[yb * w + xr] === M.EMPTY) xr++;
-          const span = xr - xl, mid = (xl + xr) >> 1;
-          if (span >= 50 && span <= 230 && this.floorBelow(mid, yb + 2) - yb > 26) {
-            const g0 = xl + Math.round(span * (0.3 + R() * 0.4)), g1 = g0 + 14 + Math.floor(R() * 6);   // the broken gap
-            const ok = xx => xx < g0 || xx > g1;
-            for (let xx = xl - 1; xx <= xr + 1; xx++) if (ok(xx)) { put(xx, yb, M.WOOD); put(xx, yb + 1, M.WOOD); }
-            for (let xx = xl + 2; xx <= xr - 2; xx++) if (ok(xx)) put(xx, yb + 8, M.WOOD);     // the lower chord
-            for (let k = xl + 2; k < xr - 2; k += 12) {                                        // a post, and a brace rising to the next post
-              for (let t = 2; t <= 8; t++) { if (ok(k)) put(k, yb + t, M.WOOD); const bx = k + 2 * (t - 2); for (const dx of [0, 1, 2]) if (ok(bx + dx) && bx + dx < xr - 2) put(bx + dx, yb + 10 - t, M.WOOD); }   // braces in steps that touch side to side
-            }
-          }
+        for (const e of edges) {
+          if (e.band !== b) continue;
+          const P = nodes[e.a], Q = nodes[e.b];
+          if (P.hub || Q.hub || P.lair || Q.lair || P.arrival || Q.arrival || Rb() > C.plugChance || e.path.length < 30) continue;
+          const mid = e.path.length >> 1;
+          for (let k = mid - 3; k <= mid + 3; k++) { const [x, y, r] = e.path[k]; disc(x, y, r + 2, M.DIRT); }
+          e.plugged = true;
         }
+        this.lairs.push(ar);
+        // the way on: from the arena's far side, a passage down through the floor (made with the bedrock, layBedrock)
+        const side = ar.x < w / 2 ? -1 : 1;
+        const gx = Math.round(ar.x + side * (ar.rx * 1.2 + A.shell + 34));
+        this.gates.push({ band: b, side, x: gx });
+        if (b < 2) entry = { x: gx, y: this.bandTop(b + 1) + 80, rx: 64, ry: 30, band: b + 1, arrival: true };
       }
-      for (let i = 0; i < mat.length; i++) if (mat[i] === M.GAS) this.life[i] = 255;   // pocket gas does not fade
-
-      // 10c. relic caches, sealed in by the cave (after the clean-up, so pockets stay)
-      const solidAround = (x, y, r, kinds) => {
-        for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (!kinds.includes(this.get(xx, yy))) return false;
-        return true;
-      };
-      const addCache = (x, y, kind, n) => this.caches.push({ id: this.caches.length, x: Math.round(x), y: Math.round(y), kind, level: this.levelAt(x, y) });
-      for (const n of nodes) {
-        if (n.hub || n.lair || R() > T.cacheChance) continue;
-        const B = this.biomes[n.biome];
-        const kinds = Object.keys(T.kinds).filter(k => k !== 'pool' || (B.pool && n.pooled));
-        shuffle(kinds, R);
-        let placed = false;
-        for (const kind of kinds) {
-          if (placed || R() > T.kinds[kind] * 1.6) continue;
-          if (kind === 'pool') {
-            // at the bottom of the chamber's basin, under the water or magma
-            const y = this.floorBelow(n.x, n.y + n.ry * 0.6);
-            if (mat[(y - 2) * w + Math.round(n.x)] === M[B.pool]) { addCache(n.x, y, B.pool === 'MAGMA' ? 'magma' : 'flooded', n); placed = true; }
-          } else if (kind === 'high') {
-            // an alcove dug into the ceiling
-            let y = Math.round(n.y);
-            while (y > 12 && !SOLID[mat[y * w + Math.round(n.x)]]) y--;
-            if (y > 14 && solidAround(Math.round(n.x), y - 6, 4, [M.DIRT, M.MOSS, M.CRYSTAL])   /* v1.05: not rock: the alcove is not dug through rock, so the cache was sealed in */) {
-              for (let yy = y - 9; yy <= y + 1; yy++) for (let xx = Math.round(n.x) - 5; xx <= n.x + 5; xx++) if (mat[yy * w + xx] !== M.ROCK) mat[yy * w + xx] = M.EMPTY;
-              for (let xx = Math.round(n.x) - 6; xx <= n.x + 6; xx++) if (!SOLID[mat[(y - 2) * w + xx]]) mat[(y - 2) * w + xx] = M.DIRT; // a shelf to sit on
-              addCache(n.x, y - 3, 'high', n); placed = true;
-            }
-          } else {
-            // buried in dirt, or (rarer) encased in rock beside the chamber
-            const want = kind === 'rock' ? [M.ROCK] : [M.DIRT, M.MOSS, M.CRYSTAL];
-            for (let t = 0; t < 12 && !placed; t++) {
-              const an = R() * Math.PI * 2, pt = wallPoint(n, an, kind === 'rock' ? 10 : 9 + R() * 10), x = Math.round(pt.x), y = Math.round(pt.y);
-              if (x < 20 || y < 20 || x > w - 20 || y > h - 20 || !solidAround(x, y, 7, want)) continue;
-              for (let yy = y - 4; yy <= y + 3; yy++) for (let xx = x - 5; xx <= x + 5; xx++) mat[yy * w + xx] = M.EMPTY;
-              addCache(x, y + 4, kind === 'rock' ? 'rock' : 'buried', n); placed = true;
-            }
-          }
-        }
+      // a frame of rock round the whole world
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (x > 14 && x < w - 15 && y > 14 && y < h - 15) { x = w - 16; continue; }
+        const n = noise(x, y, 7, s + 11) * 6;
+        if (x < 6 + n || x > w - 7 - n || y < 6 + n || y > h - 7 - n) mat[y * w + x] = M.ROCK;
       }
-      const nearHub = new Set(nodes.filter(n => !n.hub && !n.lair && n.rx >= 34).sort((a, b) => a.dist - b.dist).slice(0, 3));
-      // 10d. set pieces (v0.69): built from rules with random sizes and damage, so no two are alike. One chamber in
-      // a few gets one, chosen by what suits its region. A shrine (a stepped brick plinth between pillars under a
-      // lintel, often broken, with a relic cache on top), a sunken vault (a brick-lined pit in the floor, flooded,
-      // with a cache at the bottom; never where there is magma), or a fallen hall (a toppled pillar, broken stubs of wall and
-      // scattered brick across the floor). Nothing here is ever taller than the golem can jump or wider than a
-      // spell can break, and no set piece closes a way through.
-      const free = (xx, yy) => xx > 12 && yy > 12 && xx < w - 12 && yy < h - 12 && mat[yy * w + xx] === M.EMPTY;
-      const brick = (xx, yy) => { if (free(xx, yy)) mat[yy * w + xx] = M.BRICK; };
-      const ceilAbove = (xx, yy) => { let y2 = yy; while (y2 > 12 && !SOLID[mat[y2 * w + xx]]) y2--; return y2; };
-      for (const n of nodes) {
-        if (n.hub || n.lair || n.rx < 34) continue;
-        const B = this.biomes[n.biome];
-        if (R() > (nearHub.has(n) ? 1 : 0.3)) continue;   // the three chambers nearest the hub always get one: something to find early
-        const pick = R(), px = Math.round(n.x + (R() - 0.5) * n.rx * 0.6), fy = this.floorBelow(px, Math.round(n.y));
-        if (fy - n.y > n.ry + 6) continue;
-        const room = fy - ceilAbove(px, fy - 1);
-        let built = false;
-        if (B.pool !== 'MAGMA' && pick < 0.3) {
-          // the sunken vault
-          const hw = 8 + Math.floor(R() * 6), depth = 12 + Math.floor(R() * 10);
-          let px2 = px, fy2 = fy, ok = false;
-          for (let t = 0; t < 6 && !ok; t++) {   // a few spots on the floor, until one has solid ground under it
-            if (t) { px2 = Math.round(n.x + (R() - 0.5) * n.rx * 1.2); fy2 = this.floorBelow(px2, Math.round(n.y)); if (fy2 - n.y > n.ry + 6) continue; }
-            ok = true;
-            for (let yy = fy2; yy <= fy2 + depth + 6 && ok; yy += 2) for (let xx = px2 - hw - 3; xx <= px2 + hw + 3 && ok; xx += 2) { const q = mat[yy * w + xx]; if (q === M.ROCK || (yy > fy2 + 4 && (q === M.EMPTY || q === M.WATER)) || yy > h - 20) ok = false; }   // only into solid ground below its mouth, never a ledge
-          }
-          if (ok) {
-            for (let yy = fy2; yy <= fy2 + depth + 2; yy++) for (let xx = px2 - hw - 2; xx <= px2 + hw + 2; xx++) {
-              const inside = Math.abs(xx - px2) <= hw && yy <= fy2 + depth;
-              mat[yy * w + xx] = inside ? (yy >= fy2 + 2 ? M.WATER : M.EMPTY) : (hash(xx >> 1, yy >> 1, s + 95) < 0.06 ? M.DIRT : M.BRICK);
-            }
-            // a low parapet round its mouth, broken in places
-            for (const side of [-1, 1]) for (let k = 0; k < 3; k++) { const xx = px2 + side * (hw + k), up = 2 + Math.floor(hash(xx, 1, s + 97) * 4); for (let yy = fy2 - 1; yy >= fy2 - up; yy--) { const q = mat[yy * w + xx]; if (q === M.EMPTY || q === M.WATER) mat[yy * w + xx] = M.BRICK; } }
-            addCache(px2, fy2 + depth + 1, 'vault', n); built = true;
-          }
-        }
-        if (!built && pick < 0.65 && room > 46) {
-          // the shrine
-          const half = 11 + Math.floor(R() * 7), steps = 2 + Math.floor(R() * 2), stepH = 2 + Math.floor(R() * 2), top = fy - steps * stepH;
-          for (let s2 = 0; s2 < steps; s2++) {
-            const hw = half - s2 * 3, y0 = fy - (s2 + 1) * stepH;
-            for (let xx = px - hw; xx <= px + hw; xx++) { const base = s2 === 0 ? this.floorBelow(xx, y0) : y0 + stepH; for (let yy = y0; yy < base; yy++) brick(xx, yy); }
-          }
-          const ph = 22 + Math.floor(R() * 8), broken = R();
-          for (const side of [-1, 1]) {
-            const qx = px + side * (half - 4), short = broken < 0.4 && side > 0 ? Math.floor(ph * (0.3 + R() * 0.4)) : ph;
-            const qb = this.floorBelow(qx, top - 1);
-            for (let yy = qb - 1; yy >= qb - short; yy--) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) < 2 || yy > qb - 3 || yy < qb - ph + 2) brick(qx + dx, yy);
-          }
-          if (broken >= 0.4) { const ly = top - ph - 1, gap = broken < 0.7 ? px + Math.floor((R() - 0.5) * half) : 1e9; for (let xx = px - half + 1; xx <= px + half - 1; xx++) if (Math.abs(xx - gap) > 3) for (let t = 0; t < 3; t++) brick(xx, ly - t); }
-          addCache(px, top, 'shrine', n); built = true;
-        }
-        if (!built && room > 30) {
-          // the fallen hall
-          const len = 16 + Math.floor(R() * 14), lx = px - (len >> 1), ly = this.floorBelow(lx + (len >> 1), fy - 4);
-          for (let xx = lx; xx <= lx + len; xx++) { const b2 = this.floorBelow(xx, ly - 6), tall = xx - lx < 3 ? 6 : 4; for (let yy = b2 - 1; yy >= b2 - tall; yy--) brick(xx, yy); }   // a pillar lying along the ground, its head a little higher
-          for (let k = 0; k < 2 + Math.floor(R() * 3); k++) {
-            const sx = px + Math.round((R() - 0.5) * n.rx * 1.2), sb = this.floorBelow(sx, Math.round(n.y)), sw = 3 + Math.floor(R() * 4), sh = 3 + Math.floor(R() * 5);
-            if (sb - n.y > n.ry + 6) continue;
-            for (let xx = sx; xx < sx + sw; xx++) { const b2 = this.floorBelow(xx, sb - sh); for (let yy = b2 - 1; yy >= sb - sh + Math.floor(hash(xx, 0, s + 96) * 3); yy--) brick(xx, yy); }
-          }
-          for (let k = 0; k < 20; k++) { const rx2 = px + Math.round((R() - 0.5) * n.rx * 1.4), rb = this.floorBelow(rx2, Math.round(n.y)); if (rb - n.y < n.ry + 6) { brick(rx2, rb - 1); if (R() < 0.4) brick(rx2 + 1, rb - 1); } }
-        }
-      }
-
-      // 10e. old works (v0.71), also built from rules with random sizes. Never in flooded regions.
-      // An old mine: a straight gallery dug from a chamber wall into the dirt, timbered (a real wooden beam in
-      // the roof every 16 cells; the posts under it are drawn behind, in `decor`, so they never block the way),
-      // sleepers in the floor, lanterns hanging from the beams, a coal seam where the digging stopped, and a
-      // cache at the end. A cold forge: a brick floor, a furnace with an open side and a broken chimney, a
-      // cache inside behind its coal (burn or blast the coal to reach it), and a brick bin heaped with coal.
-      this.decor = [];
-      const diggable = q => q === M.DIRT || q === M.MOSS || q === M.EARTH || q === M.COAL || q === M.CRYSTAL || q === M.MUD;
-      for (const n of nodes) {
-        if (n.hub || n.lair || n.rx < 30) continue;
-        const B = this.biomes[n.biome], wet = B.pool === 'WATER';
-        const roll = R();
-        if (wet && roll >= 0.13) continue;   // wet regions: flooded mines only, never a forge
-        // never beside magma: it would pour into a gallery or a furnace once the cave moves
-        let hot = false;
-        for (let yy = Math.round(n.y - n.ry - 10); yy <= n.y + n.ry + 30 && !hot; yy += 3) for (let xx = Math.round(n.x - n.rx - 30); xx <= n.x + n.rx + 30; xx += 3) if (xx > 0 && yy > 0 && xx < w && yy < h && mat[yy * w + xx] === M.MAGMA) { hot = true; break; }
-        if (hot) continue;
-        if (roll < 0.13) {
-          // the mine
-          const dir = R() < 0.5 ? -1 : 1, H = 18, fy0 = this.floorBelow(Math.round(n.x), Math.round(n.y));
-          if (fy0 - n.y > n.ry + 6) continue;
-          let x = Math.round(n.x), k = 0;
-          while (k++ < 260 && !SOLID[mat[(fy0 - 9) * w + x]]) x += dir;
-          if (k >= 260) continue;
-          const fy = this.floorBelow(x - dir * 3, fy0 - 12), want = 50 + Math.floor(R() * 70);
-          if (Math.abs(fy - fy0) > 30) continue;
-          let len = 0;
-          while (len < want) {
-            const xx = x + dir * len; let okc = xx > 24 && xx < w - 24 && fy - H > 24 && fy < h - 24;
-            for (let yy = fy - H; yy <= fy && okc; yy++) { const q = mat[yy * w + xx]; if (!(diggable(q) || q === M.EMPTY)) okc = false; }
-            for (let k = 1; k <= 6 && okc; k++) for (let yy = fy - H - 2; yy <= fy + 2; yy += 2) { const q = mat[yy * w + xx + dir * k]; if (q === M.MAGMA || q === M.WATER || q === M.ACID || q === M.OIL) { okc = false; break; } }   // stop well short of any liquid
-            if (!okc) break; len++;
-          }
-          // no liquid within 10 cells above, below or beyond the gallery: shorten it until there is none
-          const wetNear = L => { for (let t = -3; t < L + 8; t++) { const xx = x + dir * t; for (let yy = fy - H - 10; yy <= fy + 10; yy += 2) { const q = mat[yy * w + xx]; if (q === M.MAGMA || q === M.WATER || q === M.ACID || q === M.OIL) return true; } } return false; };
-          while (len >= 36 && wetNear(len)) len -= 6;
-          if (len < 36) continue;
-          for (let t = -3; t < len; t++) {
-            const xx = x + dir * t;
-            for (let yy = fy - H; yy < fy; yy++) if (t >= 0 || mat[yy * w + xx] !== M.ROCK) mat[yy * w + xx] = M.EMPTY;
-            if (t >= 0) mat[fy * w + xx] = t % 5 === 2 ? M.WOOD : M.DIRT;   // sleepers in the floor
-          }
-          for (let t = 8; t < len - 6; t += 16) {
-            const bx = x + dir * t;
-            for (let xx = bx - 4; xx <= bx + 4; xx++) { mat[(fy - H) * w + xx] = M.WOOD; mat[(fy - H + 1) * w + xx] = M.WOOD; }
-            this.decor.push({ kind: 'post', x: bx - 4, y0: fy - H + 2, y1: fy - 1, hold: [bx - 4, fy - H + 1] }, { kind: 'post', x: bx + 3, y0: fy - H + 2, y1: fy - 1, hold: [bx + 3, fy - H + 1] });
-            if ((t / 16 | 0) % 2 === 0) this.decor.push({ kind: 'lamp', x: bx, y: fy - H + 6, hold: [bx, fy - H + 1] });
-          }
-          const ex = x + dir * (len - 1);
-          for (let yy = fy - H - 4; yy <= fy + 3; yy++) for (let xx = ex - 6; xx <= ex + 6; xx++) { const dd = Math.hypot(xx - ex - dir * 4, (yy - (fy - H / 2)) * 0.7); if (dd < 9 && (mat[yy * w + xx] === M.DIRT || mat[yy * w + xx] === M.MOSS)) mat[yy * w + xx] = M.COAL; }
-          if (wet) {
-            // flooded: a sill across the mouth keeps the water in; it stands 7 deep, over the cache
-            for (let t = 0; t < 3; t++) for (let yy = fy - 8; yy < fy; yy++) mat[yy * w + x + dir * t] = M.DIRT;
-            for (let t = 3; t < len; t++) for (let yy = fy - 7; yy < fy; yy++) if (mat[yy * w + x + dir * t] === M.EMPTY) mat[yy * w + x + dir * t] = M.WATER;
-          }
-          addCache(x + dir * (len - 8), fy, wet ? 'flooded mine' : 'mine', n);
-        } else if (roll < 0.3) {
-          // the forge (a few spots on the floor, until one is flat, solid and high enough)
-          let px = 0, fy = 0, found = false;
-          for (let t = 0; t < 4 && !found; t++) {
-            px = Math.round(n.x + (R() - 0.5) * n.rx * (t ? 1 : 0.5)); fy = this.floorBelow(px, Math.round(n.y));
-            if (fy - n.y > n.ry + 6 || fy - ceilAbove(px, fy - 1) < 36) continue;
-            found = true;
-          }
-          if (!found) continue;
-          const half = 22 + Math.floor(R() * 6), side = R() < 0.5 ? -1 : 1;
-          let deep = true;   // on the chamber's own floor, not a floating ledge: solid ground under its whole width
-          for (let xx = px - half; xx <= px + half && deep; xx += 4) { const b = this.floorBelow(xx, fy - 8); if (Math.abs(b - fy) > 10) deep = false; for (let k = 1; k <= 10 && deep; k += 3) if (!SOLID[mat[(b + k) * w + xx]]) deep = false; }
-          for (let yy = fy - 40; yy <= fy + 12 && deep; yy += 3) for (let xx = px - half - 20; xx <= px + half + 20; xx += 3) if (mat[yy * w + xx] === M.MAGMA) { deep = false; break; }   // no magma near the forge
-          if (!deep) continue;
-          for (let xx = px - half; xx <= px + half; xx++) { const b = this.floorBelow(xx, fy - 12); if (Math.abs(b - fy) < 11) { brick(xx, b - 1); brick(xx, b - 2); } }
-          // the furnace: 21 wide, 18 tall, two-brick walls, open on the side facing the middle
-          const fx = px + side * (half - 11), fb = this.floorBelow(fx, fy - 14);
-          for (let yy = fb - 18; yy < fb; yy++) for (let xx = fx - 10; xx <= fx + 10; xx++) {
-            const wall = Math.abs(xx - fx) >= 9 || yy < fb - 16 || (yy < fb - 13 && Math.abs(xx - fx) >= 9 - (fb - 13 - yy));
-            const mouth = (xx - fx) * side >= 9 && yy >= fb - 11;
-            if (wall && !mouth) brick(xx, yy);
-            else if (!wall && yy >= fb - 6) { if (free(xx, yy)) mat[yy * w + xx] = M.COAL; }
-          }
-          const ch = 8 + Math.floor(R() * 14);
-          for (let yy = fb - 19; yy >= fb - 18 - ch; yy--) for (let xx = fx - 2; xx <= fx + 2; xx++) if (hash(xx, yy, s + 98) > 0.05) brick(xx, yy);
-          addCache(fx, fb - 1, 'forge', n);
-          // the coal bin at the other end
-          const cx = px - side * (half - 8), cb = this.floorBelow(cx, fy - 14);
-          for (let yy = cb - 9; yy < cb; yy++) for (let xx = cx - 8; xx <= cx + 8; xx++) {
-            if (Math.abs(xx - cx) >= 7 || yy >= cb - 1) brick(xx, yy);
-            else if (yy >= cb - 7 - Math.round(3 * (1 - Math.abs(xx - cx) / 7))) { if (free(xx, yy)) mat[yy * w + xx] = M.COAL; }
-          }
-          this.decor.push({ kind: 'lamp', x: cx + side * 11, y: cb - 5, hold: null });
-        }
-      }
-
-      // Hidden grottos (v0.74): a round pocket behind a chamber wall, lined with crystal, with a cache on its floor.
-      // The only sign is a little crystal in the chamber's own wall in front of it; you dig through to find it.
-      const solidDirt = q => q === M.DIRT || q === M.MOSS || q === M.EARTH || q === M.COAL || q === M.CRYSTAL;
-      for (const n of nodes) {
-        if (n.hub || n.lair || R() > 0.05) continue;
-        for (let t = 0; t < 6; t++) {
-          const an = R() * Math.PI * 2, r = 14 + Math.floor(R() * 5), pt = wallPoint(n, an, r + 6), gx = Math.round(pt.x), gy = Math.round(pt.y);
-          if (gx < r + 20 || gy < r + 20 || gx > w - r - 20 || gy > h - r - 20) continue;
-          let ok = true;
-          for (let yy = gy - r - 4; yy <= gy + r + 4 && ok; yy += 2) for (let xx = gx - r - 4; xx <= gx + r + 4 && ok; xx += 2) if (Math.hypot(xx - gx, yy - gy) <= r + 4 && !solidDirt(mat[yy * w + xx])) ok = false;
-          if (!ok) continue;
-          for (let yy = gy - r - 3; yy <= gy + r + 3; yy++) for (let xx = gx - r - 3; xx <= gx + r + 3; xx++) {
-            const d = Math.hypot(xx - gx, (yy - gy) * 1.15) + (noise(xx, yy, 4, s + 105) - 0.5) * 3;
-            const i = yy * w + xx;
-            if (d < r && yy < gy + r * 0.55) mat[i] = M.EMPTY;                                         // the pocket, with a flat-ish floor
-            else if (d < r + 2.5 && hash(xx >> 1, yy >> 1, s + 106) < 0.4) mat[i] = M.CRYSTAL;         // crystal clusters round its walls
-          }
-          const fy = this.floorBelow(gx, gy);
-          addCache(gx, fy, 'grotto', n);
-          const cl = wallPoint(n, an, 1);   // the sign: a few crystals in the chamber's wall, facing in
-          for (let yy = Math.round(cl.y) - 2; yy <= Math.round(cl.y) + 2; yy++) for (let xx = Math.round(cl.x) - 2; xx <= Math.round(cl.x) + 2; xx++) if (solidDirt(mat[yy * w + xx]) && hash(xx, yy, s + 107) < 0.5) mat[yy * w + xx] = M.CRYSTAL;
-          break;
-        }
-      }
-
-      // the generated cave starts at rest (pools drained, crumbs removed): nothing needs
-      // simulating until something touches it, which wakes its chunk
-      this.awake.fill(0);
-      this.dirty.fill(1);
-      this.explored = new Uint8Array(this.cw * this.ch);
-
-      // 11. where things start
-      this.nodes = nodes; this.edges = edges; this.hub = hub;
-      const spotIn = (n, tries, head, centreFirst = true) => {
-        for (let k = 0; k < tries; k++) {
-          const sp = this.standSpot(n.x + (k || !centreFirst ? (R() - 0.5) * n.rx * 1.2 : 0), n.y - n.ry * 0.3, head);
-          if (sp && sp.y < n.y + n.ry * 1.5) return sp;
-        }
-        return null;
-      };
-      this.spawn = spotIn(hub, 120, 22);
-      // fallback: search the hub on a grid for any spot with headroom
-      for (let gy = hub.y - hub.ry; !this.spawn && gy <= hub.y + hub.ry; gy += 6)
-        for (let gx = hub.x - hub.rx; !this.spawn && gx <= hub.x + hub.rx; gx += 6) this.spawn = this.standSpot(gx, gy, 20);
-      if (!this.spawn) this.spawn = { x: hub.x, y: this.floorBelow(hub.x, hub.y) };
-      this.dummySpots = [];
-      for (let k = 0; k < 40 && this.dummySpots.length < 2; k++) {
-        const sp = spotIn(hub, 1, 16, false);
-        if (sp && Math.abs(sp.x - this.spawn.x) > 24 && this.dummySpots.every(d => Math.abs(d.x - sp.x) > 20)) this.dummySpots.push(sp);
-      }
-      // enemies: a few per chamber (more further out), chosen by region and level
-      this.enemyHomes = [];
-      const EN = KData.enemies;
-      for (const n of nodes) {
-        if (n.hub || n.lair) continue;
-        const level = this.levelAt(n.x, n.y);
-        const count = Math.min(4, 1 + Math.floor(n.dist / 420) + (R() < 0.5 ? 1 : 0));
-        let wardens = 0;
-        for (let k = 0; k < count; k++) {
-          const pool = Object.keys(EN).filter(id => EN[id].spawn.from <= level && !(id === 'warden' && wardens));
-          const total = pool.reduce((t, id) => t + EN[id].spawn.weights[n.biome], 0);
-          let r = R() * total, kind = pool[0];
-          for (const id of pool) { r -= EN[id].spawn.weights[n.biome]; if (r <= 0) { kind = id; break; } }
-          let home = null;
-          if (kind === 'moth') {
-            // somewhere open in the upper part of the chamber
-            for (let t = 0; t < 10 && !home; t++) {
-              const x = Math.round(n.x + (R() - 0.5) * n.rx), y = Math.round(n.y - n.ry * (0.1 + R() * 0.4));
-              let clear = true;
-              for (let yy = y - 8; yy <= y + 8 && clear; yy += 2) for (let xx = x - 8; xx <= x + 8; xx += 2) if (SOLID[this.get(xx, yy)] || this.get(xx, yy) === M.WATER) { clear = false; break; }
-              if (clear) home = { x, y };
-            }
-          } else if (kind === 'spitter') {
-            // set into a side wall, facing into the chamber
-            const side = R() < 0.5 ? 1 : -1, an = (side > 0 ? 0 : Math.PI) + (R() - 0.5) * 0.6;
-            let x = n.x, y = n.y, t = 0;
-            while (t++ < 200 && !SOLID[this.get(Math.round(x), Math.round(y))]) { x += Math.cos(an); y += Math.sin(an); }
-            if (t < 200 && this.get(Math.round(x), Math.round(y)) !== M.WATER) home = { x: Math.round(x + side * 2), y: Math.round(y + 5), face: -side };
-          } else {
-            home = spotIn(n, 8, kind === 'warden' ? 18 : 10);
-            if (home && this.get(home.x, home.y - 2) !== M.EMPTY) home = null;
-          }
-          if (!home) continue;
-          if (kind === 'warden') wardens++;
-          this.enemyHomes.push({ ...home, level, kind, biome: n.biome });
-        }
-      }
-      const far = nodes.filter(n => !n.hub && n.dist > 220);
-      for (let i = far.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [far[i], far[j]] = [far[j], far[i]]; }
-      // Lodestones: one in the hub next to where you start, the rest spread through the cave
-      this.lodestones = [];
-      // v1.05: a Lodestone never stands in or under magma, acid or oil, and always on a floor
-      const dry = sp => { for (let yy = sp.y - 20; yy <= sp.y; yy += 2) for (let xx = sp.x - 10; xx <= sp.x + 10; xx += 2) { const q = mat[yy * w + xx]; if (q === M.MAGMA || q === M.ACID || q === M.OIL) return false; } return true; };
-      const stoneIn = (n, tries, head) => { for (let k = 0; k < tries; k++) { const sp = spotIn(n, 1, head, k === 0); if (sp && dry(sp)) return sp; } return null; };
-      let hubStone = null;
-      for (const dx of [-18, 18, -10, 10, -26, 26, 0]) { const sp = this.standSpot(this.spawn.x + dx, this.spawn.y - 4, 16); if (sp && Math.abs(sp.y - this.spawn.y) < 24 && dry(sp)) { hubStone = sp; break; } }
-      if (!hubStone) hubStone = { x: this.spawn.x, y: this.floorBelow(this.spawn.x, this.spawn.y - 4) };
-      this.lodestones.push({ id: 0, x: hubStone.x, y: hubStone.y, hub: true });
-      if (lairNode) {
-        // the chamber nearest the lair always gets a Lodestone
-        // the nearest chamber to the lair with room for one gets a Lodestone
-        const byDist = nodes.filter(n => !n.hub && !n.lair).sort((a, b) => Math.hypot(a.x - lairNode.x, a.y - lairNode.y) - Math.hypot(b.x - lairNode.x, b.y - lairNode.y));
-        for (const near of byDist.slice(0, 4)) {
-          const sp = stoneIn(near, 30, 16);
-          if (sp) { this.lodestones.push({ id: this.lodestones.length, x: sp.x, y: sp.y, nearLair: true }); break; }
-        }
-      }
-      for (const n of far) {
-        if (n.lair) continue;
-        if (this.lodestones.length >= C.lodestones) break;
-        if (this.lodestones.some(l => Math.hypot(l.x - n.x, l.y - n.y) < 260)) continue;
-        const sp = stoneIn(n, 12, 16);
-        if (sp) this.lodestones.push({ id: this.lodestones.length, x: sp.x, y: sp.y });
-      }
-      for (const l of this.lodestones) { l.region = this.biomes[this.biomeAt(l.x, l.y - 8)].name; l.level = this.levelAt(l.x, l.y); }
-      // The waking hall (v0.73): the hub is what is left of an old hall. Brick paving round where the golem wakes,
-      // and behind it (world.decor, drawn only on the back wall, never solid) columns with lanterns and torn
-      // banners hanging from the roof. Every hall is laid out from the seed, so no two are the same.
+      // the waking hall: the same shape in every world
       {
-        const Hh = this.hall, sx = (Hh.x0 + Hh.x1) >> 1, sy = Hh.floor, half = (Hh.x1 - Hh.x0) >> 1;
-        for (let xx = Hh.x0 + 4; xx <= Hh.x1 - 4; xx++) {
-          const b = this.floorBelow(xx, sy - 20);
-          if (Math.abs(b - sy) > 3) continue;
-          for (let k = 0; k < 2; k++) { const q = mat[(b + k) * w + xx]; if (q === M.DIRT || q === M.MOSS || q === M.EARTH) mat[(b + k) * w + xx] = M.BRICK; }
+        const half = 94, hf = Math.round(hub.y + hub.ry * 0.35), hx = Math.round(hub.x);
+        for (let xx = hx - half; xx <= hx + half; xx++) {
+          const f = (xx - hx) / half, roof = Math.round(38 + 24 * Math.sqrt(Math.max(0, 1 - f * f)) + (noise(xx, 0, 9, 104) - 0.5) * 6);
+          for (let yy = hf - roof; yy < hf; yy++) mat[yy * w + xx] = M.EMPTY;
+          for (let yy = hf; yy < hf + 24; yy++) if (mat[yy * w + xx] === M.EMPTY || mat[yy * w + xx] === M.ROCK) mat[yy * w + xx] = M.DIRT;
         }
-        const gap = 30 + Math.floor(R() * 8);
-        for (let k = -3; k <= 3; k++) {
-          if (!k) continue;
-          const cx = sx + k * gap, fb = this.floorBelow(cx, sy - 20);
-          if (Math.abs(cx - sx) > half - 6 || Math.abs(fb - sy) > 3) continue;
-          const top = Math.max(ceilAbove(cx, sy - 20) + 1, fb - 64);
-          if (fb - top < 24) continue;
-          const broken = R() < 0.35 ? Math.floor((fb - top) * (0.35 + R() * 0.3)) : 0;
-          this.decor.push({ kind: 'column', x: cx - 4, w: 9, y0: top + broken, y1: fb - 1, cap: !broken });
-          if (!broken && R() < 0.7) this.decor.push({ kind: 'lamp', x: cx, y: fb - 24, hold: null });
-          if (Math.abs(k) < 3 && R() < 0.6) {
-            const bx = cx + Math.round(gap / 2), roof = ceilAbove(bx, fb - 1);
-            if (fb - roof > 40) this.decor.push({ kind: 'banner', x: bx - 3, y0: roof + 1, len: 16 + Math.floor(R() * 12), col: R() < 0.5 ? [120, 46, 52] : [52, 60, 110], seed: Math.floor(R() * 1000) });
-          }
-        }
+        this.hall = { x0: hx - half, x1: hx + half, floor: hf };
       }
-
-      // v1.05: last of all, once every later step has had its say:
-      // the lair's lake is sealed all round and underneath with rock (tunnels, seams and set pieces made after the lake could
-      // leave gaps under it, and it drained for ever)
-      if (this.lair) {
-        const L = this.lair, x0 = Math.max(12, Math.floor(L.x - L.rx * 1.2) - 6), x1 = Math.min(w - 13, Math.ceil(L.x + L.rx * 1.2) + 6), y0 = L.surface, y1 = Math.min(h - 13, Math.ceil(L.y + L.ry * 1.75) + 6);
-        const seal = [];
+      for (const n of nodes) { n.dist = Math.hypot(n.x - hub.x, n.y - hub.y); n.biome = this.regionAt(n.x, n.y, s); }
+      // the arenas: a lair each, at the size the fights were tuned in
+      this.lairs = this.lairs.map(n => Object.assign(this.buildLair(n, s, KData.acts[n.band].boss), { band: n.band }));
+      this.lair = this.lairs[0];
+      return { hub, nodes, edges, lairNode: null };
+    }
+    // Last of all: the floors between the bands, each arena's walls, and the passages down with their gates. They are
+    // bedrock, which nothing changes once the world is made. A gate opens when its boss falls (openGate).
+    layBedrock() {
+      const { w, h, mat } = this, D = KData.deep, A = D.arena, G = D.gate;
+      const set = (x, y, m) => { if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return; const i = y * w + x; mat[i] = m; this.life[i] = 0; };
+      const permMagma = i => mat[i] === M.MAGMA && this.life[i] === 255;
+      // arenas: whatever is solid round the open hall, and everything under and beside the lake, becomes bedrock;
+      // the ledges inside stay as they are, and the ways in stay open only above the lake
+      for (const L of this.lairs) {
+        const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S), x1 = Math.ceil(L.x + L.rx * 1.2 + S), y0 = Math.floor(L.y - L.ry * 1.2 - S), y1 = Math.ceil(L.y + L.ry * 1.9 + S);
+        const inside = (x, y) => { const ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry, bex = (x - L.x) / (L.rx * 0.9), bey = (y - (L.y + L.ry * 0.8)) / (L.ry * 0.9); return ex * ex + ey * ey < 1.12 || bex * bex + bey * bey < 1.05; };
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
           const i = y * w + x, m = mat[i];
-          if (m === M.MAGMA || m === M.ROCK || HARD[m]) continue;
-          let near = false;
-          for (let dy = -4; dy <= 4 && !near; dy++) for (let dx = -4; dx <= 4; dx++) if (mat[i + dy * w + dx] === M.MAGMA && this.life[i + dy * w + dx] === 255) { near = true; break; }
-          if (near) seal.push(i);
+          if (permMagma(i)) continue;
+          if (y >= L.surface - 1) { if (!inside(x, y) || m === M.ROCK) set(x, y, M.BEDROCK); continue; }
+          if (!inside(x, y) && SOLID[m]) set(x, y, M.BEDROCK);
         }
-        for (const i of seal) { mat[i] = M.ROCK; this.life[i] = 0; }
       }
-      // specks left by the last steps (shelves under high caches are 13 cells and stay)
-      { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
-      this.stampStones(false);
-      // v1.05: and each Lodestone stands on the floor as it now is (after the specks have gone)
-      for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
-      this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
-      this.broken.length = 0;   // crystal crumbled while the cave was made gives no shards
+      // floors
+      for (let b = 0; b < 3; b++) { const y1 = this.bandTop(b) + D.band; for (let y = y1 - D.floor; y < Math.min(h, y1); y++) for (let x = 0; x < w; x++) { const i = y * w + x; mat[i] = M.BEDROCK; this.life[i] = 0; } }
+      for (let y = 0; y < h; y++) for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) { const i = y * w + x; mat[i] = M.BEDROCK; this.life[i] = 0; }   // and the world's sides
+      // passages: out of the arena's far wall above the lake, across, and down through the floor to the next band's first chamber
+      this.gateCells = [];
+      for (const g of this.gates) {
+        if (g.band >= 2) continue;
+        const L = this.lairs[g.band], sill = L.surface - 6 - G.above, top = sill - G.width, wall = Math.round(L.x + g.side * L.rx * 0.95);
+        const bottom = this.bandTop(g.band + 1) + 80;
+        const open = [];
+        for (let x = Math.min(wall, g.x - G.width); x <= Math.max(wall, g.x + G.width); x++) for (let y = top; y < sill; y++) open.push([x, y]);
+        for (let y = top; y <= bottom; y++) for (let x = g.x - (G.width >> 1); x <= g.x + (G.width >> 1); x++) open.push([x, y]);
+        // the sump: a pit just past the gate, so whatever spills through it stops there
+        const sx = wall + g.side * 24; for (let y = sill; y < sill + 10; y++) for (let x = sx - 8; x <= sx + 8; x++) open.push([x, y]);
+        const key = new Set(open.map(([x, y]) => y * w + x));
+        for (const [x, y] of open) for (let dy = -G.lining; dy <= G.lining; dy++) for (let dx = -G.lining; dx <= G.lining; dx++) {
+          const xx = x + dx, yy = y + dy; if (key.has(yy * w + xx) || yy > bottom - 6) continue;
+          const i = yy * w + xx; if (!permMagma(i) && !(yy < sill && Math.abs(xx - L.x) < L.rx * 0.95 && mat[i] === M.EMPTY)) set(xx, yy, M.BEDROCK);
+        }
+        for (const [x, y] of open) set(x, y, M.EMPTY);
+        // the gate: bedrock across the passage just outside the arena's wall
+        g.cells = [];
+        for (let k = 0; k < 8; k++) { const x = wall + g.side * (A.shell + 2 + k); for (let y = top - 1; y <= sill; y++) { set(x, y, M.BEDROCK); g.cells.push(y * w + x); } }
+        g.y = sill; g.top = top; g.wall = wall;
+      }
+    }
+    // A boss has fallen: its gate opens (and a world built again from its seed is opened by the game the same way)
+    openGate(band) {
+      const g = this.gates && this.gates[band]; if (!g || !g.cells || g.open) return;
+      g.open = true; this.building = true;
+      for (const i of g.cells) { this.put(i, M.EMPTY); this.wakeAt(i % this.w, (i / this.w) | 0); }
+      this.building = false;
     }
 
     // A place to stand near (x, y): climb out of anything solid, drop to the
@@ -1344,7 +1577,14 @@ const KWorld = (() => {
       return y;
     }
     biomeAt(x, y) { return this.biomeMap[(Math.max(0, Math.min(this.h - 1, y | 0)) >> 4) * this.bw + (Math.max(0, Math.min(this.w - 1, x | 0)) >> 4)]; }
-    levelAt(x, y) { return 1 + this.lift + Math.floor(Math.hypot(x - this.hub.x, y - this.hub.y) / KData.cave.levelEvery); }
+    levelAt(x, y) {
+      if (this.deep) {   // v2.0: by depth: 1 to 8 in the first band, 9 to 16 in the second, 17 to 24 in the third, one more at the far sides
+        const D = KData.deep; if (y < D.top) return 1;
+        const b = this.bandAt(y); let L = 1 + 8 * b + Math.min(7, Math.floor(8 * (y - this.bandTop(b)) / D.band));
+        if ((x < this.w * D.edge || x > this.w * (1 - D.edge)) && L < 8 * b + 8) L++;
+        return L;
+      }
+      return 1 + this.lift + Math.floor(Math.hypot(x - this.hub.x, y - this.hub.y) / KData.cave.levelEvery); }
     // kept for tests: the first floor below the first open cell from the top
     surfaceAt(x) {
       let y = 6;

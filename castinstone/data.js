@@ -17,6 +17,7 @@ const KData = (() => {
     WOOD: 11, OIL: 12, GAS: 13, ICE: 14, COAL: 15, EMBER: 16, ACID: 17,   // v0.64
     BRICK: 18,   // v0.67
     SLAB: 19,    // v1.18: the dressed stone a Lodestone stands on
+    BEDROCK: 20, // v2.0: the floors between the deep world's bands, and the arenas' walls: nothing breaks or melts it
   };
 
   const materials = [];
@@ -60,7 +61,9 @@ const KData = (() => {
   materials[M.ACID] = { desc: 'Eats dirt, earth, wood and lichen, and burns on touch. Water thins it away.', name: 'Acid', state: 'liquid', density: 4, flow: 4, glow: true, alpha: 0.85,
     colors: [[150, 232, 60], [170, 244, 80], [130, 214, 50]] };
 
-  materials[M.SLAB] = { desc: 'The dressed stone a Lodestone stands on. Unbreakable.', name: 'Lodestone footing', state: 'static', solid: true, hard: true, density: 99,
+  materials[M.BEDROCK] = { desc: 'Bedrock. Nothing breaks it.', name: 'Bedrock', state: 'static', solid: true, hard: true, fixed: true, density: 99,
+    colors: [[22, 20, 30], [26, 24, 36], [19, 17, 26], [30, 28, 40]] };
+  materials[M.SLAB] = { desc: 'The dressed stone a Lodestone stands on. Unbreakable.', name: 'Lodestone footing', state: 'static', solid: true, hard: true, fixed: true, density: 99,
     colors: [[112, 110, 130], [102, 100, 120], [122, 120, 140], [96, 94, 114]] };
   materials[M.BRICK] = { desc: 'Old masonry. Hands cannot dig it; blasts and digging spells break it.', name: 'Brick', state: 'static', solid: true, density: 99,
     colors: [[150, 136, 114], [138, 124, 104], [162, 148, 122], [126, 114, 98]] };
@@ -756,5 +759,11 @@ const KData = (() => {
   ];
 
   return { M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
-    world: { w: 3072, h: 1536, chunk: 32 }, view: { w: 384, h: 216 }, step: 1 / 60 };
+    world: { w: 3072, h: 1536, chunk: 32 },
+    // v2.0, the deep world (DESIGN.md, "The deep world: plan"): one world, three bands stacked under the waking hall,
+    // separated by bedrock floors whose only way through is each band's arena. While it is built it is reached with
+    // ?deep in the address, and its save is kept apart from the real one.
+    deepMode: typeof location !== 'undefined' && /[?&]deep\b/.test(location.search),
+    deep: { w: 2048, h: 3840, top: 96, band: 1248, floor: 28, chambers: 70, spacing: 118, edge: 0.2, breaks: [0.36, 0.68], lodestones: 8,
+      arena: { rx: 185, ry: 82, shell: 8 }, gate: { above: 12, width: 14, drop: 46, lining: 4 } }, view: { w: 384, h: 216 }, step: 1 / 60 };
 })();
