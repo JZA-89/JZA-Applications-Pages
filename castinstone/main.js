@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.30';
+  const VERSION = 'v1.31';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -437,6 +437,7 @@
   $('btnPanelReset').addEventListener('click', () => { resetMap(); resume(); });
   // a new game: a second press confirms, as it replaces the saved world and the golem's progress
   function newGame() {
+    try { game.world = null; R.world = null; } catch (e) {}   // v1.31: the old world goes before the new one is built
     game = new KGame.Game(randomSeed()); game.players[ME].skin = skin; window.cis.game = game;
     KSave.clear(); save(); acc = 0; mapTick = 0; toasts.length = 0; KAudio.start();
     if (autoIntro && !KNet.busy) { began = false; return playIntro(false); }   // a new game opens with the story, every time (Jaisah)

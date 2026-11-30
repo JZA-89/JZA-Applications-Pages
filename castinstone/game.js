@@ -20,7 +20,7 @@ const KGame = (() => {
   const MUD_SLOW = 0.35;    // enemy speed while in mud or coated
 
   class Game {
-    constructor(seed, world, depth) { this.seed = seed; this.found = new Set(); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; this.events = []; this.depth = Math.max(0, depth | 0); this.act = this.depth % KData.acts.length; this.deep = world ? !!world.deep : !!KData.deepMode; this.played = 0; this.deaths = 0; this.kills = 0; this.regen = true; this.reset(false, world); }
+    constructor(seed, world, depth) { this.seed = seed; this.found = new Set(); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; this.events = []; this.depth = Math.max(0, depth | 0); this.act = this.depth % KData.acts.length; this.deep = world ? !!world.deep : depth === undefined && !!KData.deepMode; /* v1.31: a depth given means an old cave */ this.played = 0; this.deaths = 0; this.kills = 0; this.regen = true; this.reset(false, world); }
 
     // Build (or rebuild) the cave from the seed. keepPlayers keeps the golems'
     // progress (levels, stats, runestones) and puts them at their checkpoint.

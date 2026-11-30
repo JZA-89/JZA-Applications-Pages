@@ -765,9 +765,9 @@ const KData = (() => {
   return { M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
     world: { w: 3072, h: 1536, chunk: 32 },
     // v2.0, the deep world (DESIGN.md, "The deep world: plan"): one world, three bands stacked under the waking hall,
-    // separated by bedrock floors whose only way through is each band's arena. While it is built it is reached with
-    // ?deep in the address, and its save is kept apart from the real one.
-    deepMode: typeof location !== 'undefined' && /[?&]deep\b/.test(location.search),
+    // separated by bedrock floors whose only way through is each band's arena. The game since v1.31; the old caves are
+    // kept for the saves made in them, reached with ?cave in the address.
+    deepMode: !(typeof location !== 'undefined' && /[?&]cave\b/.test(location.search)),
     deep: { w: 2048, h: 3840, top: 96, band: 1248, floor: 28, chambers: 70, spacing: 118, edge: 0.2, breaks: [0.36, 0.68], lodestones: 8,
       arena: { rx: 185, ry: 82, shell: 8 }, gate: { above: 12, width: 14, drop: 46, lining: 4 } }, view: { w: 384, h: 216 }, step: 1 / 60 };
 })();

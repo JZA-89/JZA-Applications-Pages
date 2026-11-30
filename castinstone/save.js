@@ -7,7 +7,7 @@
    broken save never replaces a good one. */
 
 const KSave = (() => {
-  const KEY = KData.deepMode ? 'castinstone.deep.v1' : 'castinstone.save.v14';   // v2.0: the deep world, while it is tried with ?deep, has a save of its own   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
+  const KEY = KData.deepMode ? 'castinstone.save.v15' : 'castinstone.save.v14';   // v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
   const VERSION = 1;
 
   // a golem's progress (also what a guest brings to a co-op game, and takes home)
@@ -21,7 +21,7 @@ const KSave = (() => {
   function serialize(game) {
     const p = game.players[0], w = game.world;
     return {
-      v: VERSION, gen: 5, seed: game.seed, depth: game.depth, at: Date.now(),   // gen: which version of the Lodestones' pavilions the cave was saved with (4 since v1.24; older ones are rebuilt on load). First: a cave whose Lodestones have their platforms (v1.18)
+      v: VERSION, gen: 5, seed: game.seed, depth: game.depth, deep: game.world.deep ? 1 : 0, at: Date.now(),   // gen: which version of the Lodestones' pavilions the cave was saved with (4 since v1.24; older ones are rebuilt on load). First: a cave whose Lodestones have their platforms (v1.18)
       found: [...game.found], checkpoint: game.checkpoint,
       explored: btoa(String.fromCharCode(...packBits(w.explored))),
       chunks: w.saveChunks(),
@@ -66,7 +66,7 @@ const KSave = (() => {
   // world: in co-op, a cave already built (the host's), used as it is
   function restore(data, world) {
     if (!data || data.v !== VERSION || !Number.isFinite(data.seed)) return null;
-    const game = new KGame.Game(data.seed, world, data.depth);
+    const game = new KGame.Game(data.seed, world, data.deep ? undefined : data.depth);
     const w = game.world, p = game.players[0], s = data.player || {};
     if (!world) { w.loadChunks(data.chunks || {}); if ((data.gen | 0) < 5) w.stampStones(true); }   // a cave saved before v1.18: its Lodestones gain their platforms
     if (data.explored) { const e = unpackBits(data.explored, w.explored.length); w.explored.set(e); }
