@@ -11,6 +11,18 @@ const KRender = (() => {
 
   // The player is a rock golem; its look (one of four) comes from KData.golems.
   const LAMP_ON = { k: [44, 36, 34], y: [255, 214, 130], o: [255, 170, 80] };
+  // v1.36: small pictures on the back wall in the diggers' rooms (world.decor kind 'art'): bones, picks, carved
+  // markers, a winch. Drawn only where the back wall shows, so ground in front always hides them.
+  const ART_PAL = { w: [214, 204, 178], d: [150, 140, 120], k: [36, 28, 34], s: [156, 158, 170], b: [116, 80, 50], p: [96, 90, 104], c: [42, 38, 48], i: [84, 80, 90], g: [200, 166, 90] };
+  const ART = {
+    skull: ['.www.', 'wkwkw', 'wwwww', '.wkw.', '.ddd.'],
+    bones: ['.w...w...', 'wwddwwwdw', '.dwwwwdw.', '..ddddd..'],
+    picks: ['sss.....sss', 's..b...b..s', '....b.b....', '.....b.....', '....b.b....', '...b...b...', '..b.....b..', '.b.......b.'],
+    arrowR: ['ppppppppp', 'pppppcppp', 'ppppppcpp', 'pcccccccp', 'ppppppcpp', 'pppppcppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
+    arrowL: ['ppppppppp', 'pppcppppp', 'ppcpppppp', 'pcccccccp', 'ppcpppppp', 'pppcppppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
+    arrowD: ['ppppppppp', 'ppppcpppp', 'ppppcpppp', 'ppcpcpcpp', 'pppcccppp', 'ppppcpppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
+    wheel: ['..iiiii..', '.i..i..i.', 'i...i...i', 'i...i...i', 'iiiigiiii', 'i...i...i', 'i...i...i', '.i..i..i.', '..iiiii..'],
+  };
   const STONE = { h: [214, 206, 192], m: [150, 143, 138], d: [96, 90, 94], s: [52, 44, 54], k: [20, 16, 24], g: [122, 172, 150], e: [255, 236, 196] };
   // per golem: width, the pixels that can chip off, and where the slots sit (for the glow)
   const SKINS = KData.golems.map(g => {
@@ -1165,6 +1177,15 @@ const KRender = (() => {
                 buf[o] = emb ? pack(200, 166, 90) : pack(c[0] * sh | 0, c[1] * sh | 0, c[2] * sh | 0);
               }
             }
+          }
+        } else if (d.kind === 'art') {
+          const A = ART[d.name]; if (!A) continue;
+          const sx = d.x - cx, sy = d.y - cy; if (sx < -12 || sy < -18 || sx > VW || sy > VH) continue;
+          for (let j = 0; j < A.length; j++) for (let i = 0; i < A[j].length; i++) {
+            const ch = A[j][i]; if (ch === '.') continue;
+            const vx = sx + i, vy = sy + j; if (vx < 0 || vy < 0 || vx >= VW || vy >= VH) continue;
+            const o = vy * VW + vx; if (kind[o] !== 2) continue;
+            const c = ART_PAL[ch]; buf[o] = pack(c[0], c[1], c[2]);
           }
         } else if (d.kind === 'lamp') {
           const sx = d.x - cx, sy = d.y - cy; if (sx < -3 || sy < -8 || sx > VW + 3 || sy > VH + 3) continue;

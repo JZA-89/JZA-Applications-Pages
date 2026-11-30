@@ -576,7 +576,7 @@ const KData = (() => {
     boons: { core: { mana: 40, regen: 0.15 }, champion: { mana: 20, hp: 20 }, tablet: { mana: 5 } },
     tablets: 9, tabletApart: 300,   // rune tablets: carved stones that each teach one special spell
     kinds: { buried: 0.28, high: 0.45, pool: 0.7, rock: 0.4 },
-    xp: L => Math.round(progression.xpFor(L) / 12), shards: L => 12 * L, tabletXp: L => Math.round(progression.xpFor(L) / 8),   // v2.0: a cache is worth two kills, a tablet three (tuned by tests/progression-sim.js)
+    xp: L => Math.round(progression.xpFor(L) / 16), shards: L => 12 * L, tabletXp: L => Math.round(progression.xpFor(L) / 8),   // v2.0: a tablet is worth three kills; v1.36: a cache one and a half (was two), as every dead end and many rooms now hold one (tuned by tests/progression-sim.js)
     crucibleChance: L => L >= 5 ? 0.1 : 0,   // a deep cache may hold the Crucible
     veinChance: 0.6, extraVeins: 40,
     // the Forge, at a Lodestone

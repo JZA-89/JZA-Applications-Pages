@@ -1168,8 +1168,140 @@ const KWorld = (() => {
         }
         for (const i of seal) { mat[i] = M.ROCK; this.life[i] = 0; }
       }
+      // v1.36 (plan step 1, hand-made pieces where tunnels meet): in the deep world, chambers joined to two or more
+      // tunnels may hold a piece of the diggers' work: a camp, an ossuary, a flooded stair, a broken lift, and on
+      // the way down, a carved marker pointing on. Built from a random stream of their own (nothing else moves),
+      // only on open floor in chambers nothing else was built in, never higher than a golem can climb with a spell,
+      // and never across a way through. Pictures (bones, picks, arrows, a winch) are `decor` art, drawn on the back
+      // wall only; everything that can be stood on or broken is real material.
+      if (this.deep) {
+        const R4 = makeRng(this.seed ^ 0x4a17c0de), deg = new Map(), art = (name, x, y) => this.decor.push({ kind: 'art', name, x: Math.round(x), y: Math.round(y) });
+        for (const e of edges) for (const k of [e.a, e.b]) deg.set(k, (deg.get(k) || 0) + 1);
+        const wood = (xx, yy) => { if (free(xx, yy)) mat[yy * w + xx] = M.WOOD; };
+        const hang = d => { if (mat[d.hold[1] * w + d.hold[0]] === M.WOOD) this.decor.push(d); };   // a post or lamp only where what it hangs from became wood (review, v1.36)
+        // creatures' homes were chosen before the rooms: any a room is built over is dropped afterwards
+        const body = hm => { const e = KData.enemies[hm.kind] || KData.enemies.crawler; let c = 0; for (let yy = Math.floor(hm.y - e.h); yy < hm.y; yy++) for (let xx = Math.floor(hm.x - e.w / 2); xx < hm.x + e.w / 2; xx++) if (SOLID[this.get(xx, yy)]) c++; return c; }, homesBefore = this.enemyHomes.map(body);
+        const busy = n => { for (let yy = Math.round(n.y - n.ry - 6); yy <= n.y + n.ry + 12; yy += 2) for (let xx = Math.round(n.x - n.rx - 6); xx <= n.x + n.rx + 6; xx += 2) { const q = this.get(xx, yy); if (q === M.BRICK || q === M.WOOD || q === M.SLAB || q === M.MAGMA || q === M.BEDROCK) return true; } return false; };
+        // a level footing, as the diggers would have laid: bumps of soft ground above the line are cut away, hollows
+        // under it are filled with brick down to the ground (false, and nothing changed, where rock or a drop is in the way)
+        const flat = (x, half, fy) => {
+          for (let xx = x - half; xx <= x + half; xx++) { const f = this.floorBelow(xx, fy - 10); if (f - fy > 10 || f < fy - 8) return false; for (let yy = fy - 12; yy < fy; yy++) { const q = mat[yy * w + xx]; if (q === M.ROCK || q === M.BEDROCK || q === M.SLAB) return false; } }
+          for (let xx = x - half; xx <= x + half; xx++) {
+            for (let yy = fy - 12; yy < fy; yy++) { const q = mat[yy * w + xx]; if (SOLID[q] && q !== M.BRICK && q !== M.WOOD) mat[yy * w + xx] = M.EMPTY; }
+            let g = fy; while (g < fy + 12 && !SOLID[mat[g * w + xx]]) g++;
+            const fill = mat[g * w + xx] === M.ROCK ? M.ROCK : M.BRICK;   // on rock, rock: a strip of brick on rock would be a loose piece and crumble (review, v1.36)
+            for (let yy = fy; yy < g; yy++) mat[yy * w + xx] = fill;
+          }
+          return true;
+        };
+        this.junctions = [];
+        nodes.forEach((n, k) => {
+          if ((deg.get(k) || 0) < 2 || n.hub || n.lair || n.arrival || n.rx < 34) return;
+          if (this.lodestones.some(l => Math.hypot(l.x - n.x, l.y - n.y) < 120) || busy(n)) return;
+          const lair = this.lairs && this.lairs.find(L => L.band === n.band);
+          const px = Math.round(n.x + (R4() - 0.5) * n.rx * 0.4), fy = this.floorBelow(px, Math.round(n.y));
+          if (fy - n.y > n.ry + 6 || fy > h - 40) return;
+          const room = fy - ceilAbove(px, fy - 1), B = this.biomes[n.biome], wet = B.pool === 'WATER';
+          // the diggers' marks: on the way down, a stone plaque with an arrow towards the band's arena
+          if (n.way === 0 && lair && R4() < 0.7) {
+            const dx = lair.x - n.x, dir = Math.abs(dx) > 160 ? (dx > 0 ? 'arrowR' : 'arrowL') : 'arrowD', ax = Math.round(n.x + (R4() < 0.5 ? -1 : 1) * n.rx * 0.45);
+            const ay = this.floorBelow(ax, Math.round(n.y)); if (ay - n.y <= n.ry + 6) { art(dir, ax - 4, ay - 16); this.junctions.push({ k, kind: 'marker' }); }
+          }
+          const stair = () => {
+            if (!wet) return false;
+            // the flooded stair: brick steps down into a brick-lined basin of still water, a cache on the bottom step
+            const steps = 4, sw = 5, depth = steps * 3 + 4, x0 = px - 12;
+            let ok = true; for (let yy = fy; yy <= fy + depth + 4 && ok; yy += 2) for (let xx = x0 - 3; xx <= x0 + steps * sw + 12 && ok; xx += 2) { const q = mat[yy * w + xx]; if (q === M.ROCK || q === M.EMPTY || q === M.MAGMA) ok = false; }
+            if (!ok || !flat(px, 10, fy)) return false;
+            for (let yy = fy; yy <= fy + depth + 2; yy++) for (let xx = x0 - 2; xx <= x0 + steps * sw + 10; xx++) {
+              const t = Math.floor((xx - x0) / sw), stepTop = fy + 3 * (t + 1), inside = xx >= x0 && xx <= x0 + steps * sw + 8 && yy <= fy + depth;
+              mat[yy * w + xx] = !inside ? M.BRICK : (t < steps && yy >= stepTop) ? M.BRICK : (yy >= fy + 2 ? M.WATER : M.EMPTY);
+            }
+            addCache(x0 + steps * sw + 4, fy + depth + 1, 'flooded stair', n); this.junctions.push({ k, kind: 'stair' }); return true;
+                    };
+          const camp = () => {
+            if (!(!wet && room > 44 && flat(px, 20, fy))) return false;
+            // the diggers' camp: a laid brick floor, a timber roof beam on posts with two lamps hanging from it, two bunks
+            // of planks on legs, a brick hearth with its coal gone cold, picks and a skull on the wall
+            const top = fy - Math.min(30, room - 8);
+            for (let xx = px - 20; xx <= px + 20; xx++) { mat[fy * w + xx] = M.BRICK; mat[(fy + 1) * w + xx] = M.BRICK; }
+            for (let xx = px - 20; xx <= px + 20; xx++) for (let yy = top; yy < top + 3; yy++) wood(xx, yy);
+            for (const bx of [px - 19, px + 18]) hang({ kind: 'post', x: bx, y0: top + 3, y1: fy - 1, hold: [bx, top + 2] });
+            for (const lx of [px - 9, px + 9]) hang({ kind: 'lamp', x: lx, y: top + 8, hold: [lx, top + 2] });
+            for (const side of [-1, 1]) { const b0 = px + side * 13 - 5; for (let xx = b0; xx <= b0 + 10; xx++) { wood(xx, fy - 5); wood(xx, fy - 6); } for (const lx of [b0, b0 + 10]) for (let yy = fy - 4; yy < fy; yy++) wood(lx, yy); }
+            for (let xx = px - 3; xx <= px + 3; xx++) { brick(xx, fy - 1); if (Math.abs(xx - px) === 3) { brick(xx, fy - 2); brick(xx, fy - 3); } else if (free(xx, fy - 2)) mat[(fy - 2) * w + xx] = M.COAL; }
+            art('picks', px - 5, top + 5); art('skull', px + 2, fy - 12);
+            addCache(px + 13, fy - 6, 'camp', n); this.junctions.push({ k, kind: 'camp' }); return true;
+          };
+          const ossuary = () => {
+            if (!(room > 34)) return false;
+            // the ossuary: a brick face against the chamber's wall, with niches of bones and one with a cache
+            const side = R4() < 0.5 ? -1 : 1; let wx = px, t = 0;
+            while (t++ < 200 && !SOLID[mat[(fy - 8) * w + wx]]) wx += side;
+            if (t >= 200 || Math.abs(wx - n.x) > n.rx + 40) return false;
+            for (let yy = fy - 28; yy < fy; yy++) { let d = -6; while (d <= 8 && !SOLID[mat[yy * w + wx + side * d]]) d++; if (d > 8) return false; }   // the wall must run the face's whole height: a tunnel's mouth there would be shut by it
+            const face = wx - side, x0 = Math.min(face, face - side * 36), x1 = Math.max(face, face - side * 36);
+            if (!flat(Math.round((x0 + x1) / 2), 14, fy)) return false;
+            const near = side > 0 ? 0 : 2, open = (xx, yy) => yy >= fy - 13 && Math.floor((xx - x0) / 12) === near && (side > 0 ? xx - x0 <= 10 : xx - x0 >= 25);   // (review, v1.36: every niche was sealed) the lower niche at the chamber end reaches the floor and opens to the chamber
+            for (let yy = fy - 26; yy < fy; yy++) for (let xx = x0; xx <= x1; xx++) { const niche = (yy >= fy - 22 && yy <= fy - 17 || yy >= fy - 13 && yy <= fy - 8) && (xx - x0) % 12 >= 1 && (xx - x0) % 12 <= 10; if (!niche && !open(xx, yy)) brick(xx, yy); }
+            for (let c = 0; c < 3; c++) for (const yy of [fy - 22, fy - 13]) { const nx = x0 + c * 12 + 1; if (c === near && yy === fy - 13) continue; art(R4() < 0.5 ? 'bones' : 'skull', nx + (R4() < 0.5 ? 0 : 2), yy + 1); }
+            addCache(side > 0 ? x0 + 6 : x1 - 6, fy, 'ossuary', n); this.junctions.push({ k, kind: 'ossuary' }); return true;
+                    };
+          const lift = () => {
+            let lo = 0, hi = h; for (let xx = px - 16; xx <= px + 16; xx++) { const c = ceilAbove(xx, fy - 1); lo = Math.max(lo, c); hi = Math.min(hi, c); }   // the roof across its whole width (review, v1.36: one column could be a tunnel going up)
+            if (!(fy - lo > 60 && fy - lo < 110 && lo - hi <= 8 && flat(px, 16, fy))) return false;
+            // the broken lift: brick columns either side up to the roof, a beam across under the roof with the winch and
+            // a lamp, and the cage floor left hanging on its ropes halfway up, a cache on it
+            const top = lo, py = fy - Math.min(28, Math.round((fy - lo) * 0.42)), bt = top + 1;
+            for (let xx = px - 14; xx <= px + 14; xx++) for (let yy = bt; yy < bt + 3; yy++) wood(xx, yy);
+            for (const cx of [px - 16, px + 10]) this.decor.push({ kind: 'column', x: cx, y0: bt, y1: fy - 1, w: 7, cap: true });
+            for (let xx = px - 10; xx <= px + 10; xx++) for (let yy = py; yy < py + 3; yy++) wood(xx, yy);
+            for (const rx of [px - 9, px + 8]) hang({ kind: 'post', x: rx, y0: bt + 3, y1: py - 1, hold: [rx, bt + 2] });
+            art('wheel', px - 4, bt + 4); hang({ kind: 'lamp', x: px + 5, y: bt + 9, hold: [px + 5, bt + 2] });
+            addCache(px, py, 'lift', n); this.junctions.push({ k, kind: 'lift' }); return true;
+          };
+          if (R4() > 0.8) return;
+          const order = [stair, camp, ossuary, lift]; shuffle(order, R4);
+          for (const f of order) if (f()) return;
+        });
+        this.enemyHomes = this.enemyHomes.filter((hm, i) => hm.kind === 'spitter' || body(hm) <= homesBefore[i]);
+      }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
       { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
+      // v1.36 (plan step 1, "every dead end pays"; done last, after everything that digs): in the deep world each dead-end chamber that drew no cache gets one,
+      // from a random stream of its own so nothing else in the cave moves. Lodestones, champions and tablets come later
+      // and may land in a dead end too; a cache there as well does no harm.
+      if (this.deep) {
+        const R3 = makeRng(this.seed ^ 0x5eedde4d), deg = new Map();
+        for (const e of edges) for (const k of [e.a, e.b]) deg.set(k, (deg.get(k) || 0) + 1);
+        this.deadEnds = [];
+        nodes.forEach((n, k) => {
+          if (deg.get(k) !== 1 || n.hub || n.lair || n.arrival) return;
+          this.deadEnds.push(k);
+          if (this.caches.some(c => Math.abs(c.x - n.x) < n.rx + 40 && Math.abs(c.y - n.y) < n.ry + 60)) return;
+          const soft = [M.DIRT, M.EARTH, M.MOSS, M.CRYSTAL];
+          for (let t = 0; t < 40; t++) {   // dug into the chamber's wall, its floor most often
+            const an = t < 20 ? Math.PI * (0.25 + R3() * 0.5) : R3() * Math.PI * 2, pt = wallPoint(n, an, 9 + R3() * 8), x = Math.round(pt.x), y = Math.round(pt.y);
+            if (x < 20 || y < 20 || x > w - 20 || y > h - 20 || Math.abs(x - n.x) > n.rx + 30 || Math.abs(y - n.y) > n.ry + 40 || !solidAround(x, y, 6, soft)) continue;   // (in this chamber's own wall, not down a tunnel leading off it)
+            for (let yy = y - 4; yy <= y + 3; yy++) for (let xx = x - 5; xx <= x + 5; xx++) mat[yy * w + xx] = M.EMPTY;
+            addCache(x, y + 4, 'buried', n); this.caches[this.caches.length - 1].dead = k; return;
+          }
+          // walls of rock, or nothing soft close by: search the chamber's own box for the solid cell beside its open space
+          // that lies lowest and nearest its middle, lay earth round it (rock cannot be dug by hand, and a dead end's
+          // cache must not need a spell) and dig the pocket there
+          let best = null, bestS = Infinity;
+          const x0 = Math.round(n.x - n.rx - 16), x1 = Math.round(n.x + n.rx + 16), y0 = Math.round(n.y - n.ry - 10), y1 = Math.round(n.y + n.ry + 36);
+          for (let y = Math.max(24, y0); y <= Math.min(h - 24, y1); y += 2) for (let x = Math.max(24, x0); x <= Math.min(w - 24, x1); x += 2) {
+            const m = mat[y * w + x]; const up = mat[(y - 6) * w + x]; if (!(m === M.ROCK || soft.includes(m)) || SOLID[up] || up === M.MAGMA || up === M.ACID || !solidAround(x, y + 8, 7, [M.ROCK, ...soft])) continue;   // (review, v1.36: ground all round where the pocket goes, never a thin shelf over a cavity or magma)   // solid, with the chamber's air (or its pool of water) just above
+            const s = Math.abs(x - n.x) * 0.6 + Math.abs(y - (n.y + n.ry)); if (s < bestS) { bestS = s; best = [x, y + 8]; }
+          }
+          if (!best) return;   // (counted by world-shape)
+          const [px, py] = best;
+          for (let yy = py - 14; yy <= py + 8; yy++) for (let xx = px - 8; xx <= px + 8; xx++) { const i = yy * w + xx; if (mat[i] === M.ROCK) mat[i] = M.DIRT; }
+          for (let yy = py - 4; yy <= py + 3; yy++) for (let xx = px - 5; xx <= px + 5; xx++) if (mat[yy * w + xx] !== M.BEDROCK && mat[yy * w + xx] !== M.SLAB) mat[yy * w + xx] = M.EMPTY;
+          addCache(px, py + 4, 'buried', n); this.caches[this.caches.length - 1].dead = k;
+        });
+      }
       // v1.34 (Jaisah: a rock beside the hall's floor stopped him going down, and rock on both sides could shut a new
       // golem in): round the waking hall, solid rock becomes earth, so every way out of it can be dug by hand
       if (this.deep && this.hall) { const Hh = this.hall;
