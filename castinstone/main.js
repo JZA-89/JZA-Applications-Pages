@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.29';
+  const VERSION = 'v1.30';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -341,7 +341,7 @@
     $('saveLine').innerHTML = !started ? '' : chip('star', `Level ${p.level}`) + (p.shards ? chip('shard', `${p.shards} shards`, 'teal') : '');
     $('panelLede').hidden = started;
     // the journey: what there is to find in this cave, and what it has given you
-    const w = game.world, B = game.boons(), champs = game.enemies.filter(e => e.champion);
+    const w = game.world, B = game.boons(game.players[ME]), champs = game.enemies.filter(e => e.champion);
     const tile = (icon, n, of, name, note) => `<div class="jt${n >= of ? ' done' : ''}" style="--p:${of ? Math.round(100 * Math.min(1, n / of)) : 0}%">${KIcon(icon)}<b>${n}<small> of ${of}</small></b><span>${name}</span><i>${note}</i></div>`;
     $('journeyTitle').hidden = $('journey').hidden = !started;
     if (started) $('journey').innerHTML =

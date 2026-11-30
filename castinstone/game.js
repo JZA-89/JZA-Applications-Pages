@@ -103,8 +103,8 @@ const KGame = (() => {
           this.read.add(t.id); this.applyStats(p);
           const got = this.tome(p, null, KData.treasure.tierFor(t.level), true);
           if (!got) { const n = 20 * t.level; p.shards = (p.shards || 0) + n; this.events.push({ p: p.id, type: 'toast', kind: 'shard', text: `A rune tablet you can already read · ${n} shards` }); }
-          this.sfx('cache', t.x, t.y); this.gainXp(p, 15 * t.level, 'tablet');
-          this.events.push({ type: 'toast', kind: 'stone', text: `Rune tablet read · +${KData.treasure.boons.tablet.mana} maximum mana while you are in this cave` });
+          this.sfx('cache', t.x, t.y); this.gainXp(p, KData.treasure.tabletXp(t.level), 'tablet');
+          this.events.push({ type: 'toast', kind: 'stone', text: `Rune tablet read · +${KData.treasure.boons.tablet.mana} maximum mana while you are in ${this.world.deep ? 'this band' : 'this cave'}` });
           this.fx.push({ kind: 'flash', x: t.x, y: t.y - 6, r: 30, t: 0, T: 0.5, color: [150, 240, 230] });
           this.events.push({ type: 'save' });
           break;
@@ -274,7 +274,7 @@ const KGame = (() => {
       p.stats.defence = 10 + v('defence');
       for (const el of KData.elementOrder) p.stats.power[el] = 1 + 0.06 * v(el);
       const hpFrac = p.hp / p.maxHp, mFrac = p.mana / p.maxMana;
-      const B = this.boons();
+      const B = this.boons(p);
       p.maxHp = PD.hp + 10 * v('vitality') + B.hp;
       p.maxMana = PD.mana + 6 * v('mana') + B.mana;   // v1.01: 6 a point, as the Stats screen says and v0.47 decided (it gave 10)
       p.hp = Math.min(p.maxHp, Math.max(1, hpFrac * p.maxHp));
@@ -283,9 +283,13 @@ const KGame = (() => {
     }
     // Lasting gifts from the cave: each boss core, each champion beaten and each
     // rune tablet read makes the golem a little greater for good (KData.treasure.boons).
-    boons() {
-      const T = KData.treasure.boons, cores = this.cores ? this.cores.size : 0, tabs = this.read ? this.read.size : 0;
-      let champs = 0; if (this.defeated) for (const d of this.defeated) if (String(d).startsWith('champ:')) champs++;
+    // p (v2.0): in the deep world a champion's and a tablet's gifts count in their own band, as they counted in their own
+    // cave before, so every boss meets the strength its fight was tuned for; boss cores count everywhere
+    boons(p) {
+      const T = KData.treasure.boons, cores = this.cores ? this.cores.size : 0, w = this.world, band = w && w.deep && p ? w.bandAt(p.y) : null;
+      const inBand = y => band == null || w.bandAt(y) === band;
+      let tabs = 0; if (this.read) for (const id of this.read) { const t = this.tablets && this.tablets[id]; if (!t || inBand(t.y)) tabs++; }
+      let champs = 0; if (this.defeated) for (const d of this.defeated) if (String(d).startsWith('champ:')) { const e = band == null ? null : this.enemies.find(q => q.champion && 'champ:' + q.kind === d); if (!e || e.band === band) champs++; }
       return { mana: T.core.mana * cores + T.champion.mana * champs + T.tablet.mana * tabs, hp: T.champion.hp * champs, regen: T.core.regen * cores, cores, champs, tabs };
     }
     // ---------- runestones ----------
@@ -1124,6 +1128,7 @@ const KGame = (() => {
     // ---------- one fixed step ----------
     step(actions) {
       this.time += DT; this.played += DT;
+      if (this.world.deep) for (const p of this.players) { const b = this.world.bandAt(p.y); if (p.band !== b) { p.band = b; if (!p.dead) this.applyStats(p); } }   // v2.0: a band's gifts follow you into it
       for (const p of this.players) this.control(p, actions[p.id] || { move: 0, events: [], aim: p.aim });
       this.world.step(this.players.map(p => [p.x, p.y]));
       this.blastsTick();
@@ -2261,7 +2266,7 @@ const KGame = (() => {
         q.shards = (q.shards || 0) + KData.champions.shards * a.level;
         if (q.inventory.length < RU.bag) { r.fresh = 1; q.inventory.push(r); } else this.dropRune(a.x, a.y - a.h / 2, r);
         this.events.push({ type: 'toast', kind: 'big', text: `${a.champion} has fallen · ${RU.types[r.type].name} (Legendary) · ${KData.champions.shards * a.level} shards` });
-        this.events.push({ type: 'toast', kind: 'stone', text: `You are greater for it: +${KData.treasure.boons.champion.hp} maximum health and mana while you are in this cave` });
+        this.events.push({ type: 'toast', kind: 'stone', text: `You are greater for it: +${KData.treasure.boons.champion.hp} maximum health and mana while you are in ${this.world.deep ? 'this band' : 'this cave'}` });
         this.tome(q, null, Math.min(4, KData.treasure.tierFor(a.level) + 1), true);
         this.sfx('level', a.x, a.y, 1.2); this.shake = Math.max(this.shake, 5);
         this.events.push({ type: 'save' });

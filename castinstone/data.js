@@ -576,7 +576,7 @@ const KData = (() => {
     boons: { core: { mana: 40, regen: 0.15 }, champion: { mana: 20, hp: 20 }, tablet: { mana: 5 } },
     tablets: 9, tabletApart: 300,   // rune tablets: carved stones that each teach one special spell
     kinds: { buried: 0.28, high: 0.45, pool: 0.7, rock: 0.4 },
-    xp: L => 25 * L, shards: L => 12 * L,
+    xp: L => Math.round(progression.xpFor(L) / 12), shards: L => 12 * L, tabletXp: L => Math.round(progression.xpFor(L) / 8),   // v2.0: a cache is worth two kills, a tablet three (tuned by tests/progression-sim.js)
     crucibleChance: L => L >= 5 ? 0.1 : 0,   // a deep cache may hold the Crucible
     veinChance: 0.6, extraVeins: 40,
     // the Forge, at a Lodestone
@@ -588,7 +588,11 @@ const KData = (() => {
   const progression = {
     xpFor: L => Math.round(120 + 80 * (L - 1) + 30 * (L - 1) * (L - 1)),
     pointsPerLevel: 3,
-    killXp: (level, kind, elite) => Math.round((elite ? 3 : 1) * ((enemies[kind] && enemies[kind].xp) || 1) * (6 + 4 * level)),
+    // v2.0: every reward is a share of the level it is found at (xpFor), so a band gives the same number of levels whatever
+    // its depth (it grew in step with the level while what a level needs grows with its square: players fell further
+    // behind in each cave). killShare: how many ordinary kills of your own level make a level.
+    killShare: 24,
+    killXp: (level, kind, elite) => Math.round((elite ? 3 : 1) * ((enemies[kind] && enemies[kind].xp) || 1) * progression.xpFor(level) / progression.killShare),
     // enemies well below your level are worth less (stops farming the start)
     underLevel: gap => gap <= 1 ? 1 : Math.max(0.1, 1 - 0.3 * (gap - 1)),
     lodestoneXp: 25,
