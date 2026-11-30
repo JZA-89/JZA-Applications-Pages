@@ -1174,6 +1174,7 @@ const KWorld = (() => {
       // v1.05: and each Lodestone stands on the floor as it now is (after the specks have gone)
       for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
       if (this.deep) this.layBedrock();   // v2.0: last, so nothing made after it can cut through
+      if (this.hallPiers) { this.decor.push(...this.hallPiers); delete this.hallPiers; }
       this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
       this.broken.length = 0;   // crystal crumbled while the cave was made gives no shards
     }
@@ -1497,7 +1498,19 @@ const KWorld = (() => {
         for (let xx = hx - half; xx <= hx + half; xx++) {
           const f = (xx - hx) / half, roof = Math.round(38 + 24 * Math.sqrt(Math.max(0, 1 - f * f)) + (noise(xx, 0, 9, 104) - 0.5) * 6);
           for (let yy = hf - roof; yy < hf; yy++) mat[yy * w + xx] = M.EMPTY;
-          for (let yy = hf; yy < hf + 24; yy++) if (mat[yy * w + xx] === M.EMPTY || mat[yy * w + xx] === M.ROCK) mat[yy * w + xx] = M.DIRT;
+          // v1.32 (Jaisah: no perfect blocks of dirt): the floor is a course of laid brick, on the ground the hall was cut
+          // into; where that ground was open, a ragged underside of earth and rubble, never a rectangle
+          for (let yy = hf; yy < hf + 4; yy++) mat[yy * w + xx] = M.BRICK;
+          const under = 5 + Math.round(9 * noise(xx, 0, 23, 105) + 5 * noise(xx, 0, 6, 106));
+          for (let yy = hf + 4; yy < hf + 4 + under; yy++) if (mat[yy * w + xx] === M.EMPTY) mat[yy * w + xx] = M.DIRT;
+        }
+        // where the floor spans open cave, brick piers carry it down to the ground below
+        for (let px = hx - half + 18; px <= hx + half - 18; px += 42) {
+          let foot = hf + 4; while (foot < hf + 120 && mat[foot * w + px] !== M.EMPTY) foot++;
+          if (foot >= hf + 120) continue;
+          let y = foot; while (y < hf + 140 && mat[y * w + px] === M.EMPTY) y++;
+          if (y >= hf + 140) continue;
+          this.hallPiers = this.hallPiers || []; this.hallPiers.push({ kind: 'column', x: px - 3, y0: hf + 4, y1: y, w: 7, cap: false });   // drawn behind, never in the way (as a Lodestone's)
         }
         this.hall = { x0: hx - half, x1: hx + half, floor: hf };
       }
@@ -1513,28 +1526,42 @@ const KWorld = (() => {
       const { w, h, mat } = this, D = KData.deep, A = D.arena, G = D.gate;
       const set = (x, y, m) => { if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return; const i = y * w + x; mat[i] = m; this.life[i] = 0; };
       const permMagma = i => mat[i] === M.MAGMA && this.life[i] === 255;
-      // arenas: whatever is solid round the open hall, and everything under and beside the lake, becomes bedrock;
-      // the ledges inside stay as they are, and the ways in stay open only above the lake
+      // arenas (v1.32: hugging the arena's own outline, not its bounding box, which showed as a black rectangle): every
+      // cell within `shell` of the hall or the lake becomes bedrock if it is solid, and below the lake's surface even if
+      // it is open (so nothing reaches the lake from beneath); the ledges inside and the ways in above the lake stay
       for (const L of this.lairs) {
-        const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S), x1 = Math.ceil(L.x + L.rx * 1.2 + S), y0 = Math.floor(L.y - L.ry * 1.2 - S), y1 = Math.ceil(L.y + L.ry * 1.9 + S);
+        const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S - 2), x1 = Math.ceil(L.x + L.rx * 1.2 + S + 2), y0 = Math.floor(L.y - L.ry * 1.2 - S - 2), y1 = Math.ceil(L.y + L.ry * 1.9 + S + 2);
         const inside = (x, y) => { const ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry, bex = (x - L.x) / (L.rx * 0.9), bey = (y - (L.y + L.ry * 0.8)) / (L.ry * 0.9); return ex * ex + ey * ey < 1.12 || bex * bex + bey * bey < 1.05; };
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1, core = new Uint8Array(bw * bh), near = new Uint8Array(bw * bh);
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (inside(x, y) && (mat[i] === M.EMPTY || permMagma(i))) core[(y - y0) * bw + x - x0] = 1; }
+        // grow the hall's open space outwards by `shell` cells, with a ragged edge
+        for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+          if (!core[y * bw + x]) continue;
+          for (let dy = -S; dy <= S; dy++) for (let dx = -S; dx <= S; dx++) { const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= bh || xx >= bw) continue; if (dx * dx + dy * dy <= S * S) near[yy * bw + xx] = 1; }
+        }
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-          if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+          if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || !near[(y - y0) * bw + x - x0]) continue;
           const i = y * w + x, m = mat[i];
           if (permMagma(i)) continue;
           if (y >= L.surface - 1) { if (!inside(x, y) || m === M.ROCK) set(x, y, M.BEDROCK); continue; }
           if (!inside(x, y) && SOLID[m]) set(x, y, M.BEDROCK);
         }
       }
-      // floors
-      for (let b = 0; b < 3; b++) { const y1 = this.bandTop(b) + D.band; for (let y = y1 - D.floor; y < Math.min(h, y1); y++) for (let x = 0; x < w; x++) { const i = y * w + x; mat[i] = M.BEDROCK; this.life[i] = 0; } }
+      // floors (v1.32: ragged above and below, never thinner than 22): only the band's arena passage goes through
+      for (let b = 0; b < 3; b++) {
+        const y1 = this.bandTop(b) + D.band;
+        for (let x = 0; x < w; x++) {
+          const up = Math.round(D.floor + 6 * noise(x, b, 37, 211) + 5 * noise(x, b, 9, 212)), down = Math.round(3 + 6 * noise(x, b, 41, 213) + 3 * noise(x, b, 8, 214));
+          for (let y = y1 - up; y < Math.min(h, y1 + down); y++) { const i = y * w + x; mat[i] = M.BEDROCK; this.life[i] = 0; }
+        }
+      }
       for (let y = 0; y < h; y++) for (const x of [0, 1, 2, w - 3, w - 2, w - 1]) { const i = y * w + x; mat[i] = M.BEDROCK; this.life[i] = 0; }   // and the world's sides
       // passages: out of the arena's far wall above the lake, across, and down through the floor to the next band's first chamber
       this.gateCells = [];
       for (const g of this.gates) {
         if (g.band >= 2) continue;
         const L = this.lairs[g.band], sill = L.surface - 6 - G.above, top = sill - G.width, wall = Math.round(L.x + g.side * L.rx * 0.95);
-        const bottom = this.bandTop(g.band + 1) + 80;
+        const bottom = this.bandTop(g.band + 1) + 80;   // (the floor's underside reaches at most 12 into the band below)
         const open = [];
         for (let x = Math.min(wall, g.x - G.width); x <= Math.max(wall, g.x + G.width); x++) for (let y = top; y < sill; y++) open.push([x, y]);
         for (let y = top; y <= bottom; y++) for (let x = g.x - (G.width >> 1); x <= g.x + (G.width >> 1); x++) open.push([x, y]);
