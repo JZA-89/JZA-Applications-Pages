@@ -1170,6 +1170,10 @@ const KWorld = (() => {
       }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
       { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
+      // v1.34 (Jaisah: a rock beside the hall's floor stopped him going down, and rock on both sides could shut a new
+      // golem in): round the waking hall, solid rock becomes earth, so every way out of it can be dug by hand
+      if (this.deep && this.hall) { const Hh = this.hall;
+        for (let y = Math.max(0, Hh.floor - 90); y < Math.min(h, Hh.floor + 110); y++) for (let x = Math.max(3, Hh.x0 - 70); x <= Math.min(w - 4, Hh.x1 + 70); x++) { const i = y * w + x; if (mat[i] === M.ROCK) mat[i] = M.DIRT; } }
       this.stampStones(false);
       // v1.05: and each Lodestone stands on the floor as it now is (after the specks have gone)
       for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
