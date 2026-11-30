@@ -769,5 +769,5 @@ const KData = (() => {
     // kept for the saves made in them, reached with ?cave in the address.
     deepMode: !(typeof location !== 'undefined' && /[?&]cave\b/.test(location.search)),
     deep: { w: 2048, h: 3840, top: 96, band: 1248, floor: 28, chambers: 70, spacing: 118, edge: 0.2, breaks: [0.36, 0.68], lodestones: 8,
-      arena: { rx: 185, ry: 82, shell: 8 }, gate: { above: 12, width: 14, drop: 46, lining: 4 } }, view: { w: 384, h: 216 }, step: 1 / 60 };
+      arena: { rx: 185, ry: 82, shell: 8 }, layout: 'ways', web: { layers: 7, perLayer: 10, maxLen: 300, loops: 0.07 }, gate: { above: 12, width: 14, drop: 46, lining: 4 } }, view: { w: 384, h: 216 }, step: 1 / 60 };
 })();

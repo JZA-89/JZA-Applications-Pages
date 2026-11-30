@@ -1409,37 +1409,40 @@ const KWorld = (() => {
         const ar = { x: Math.round(w * 0.28 + Rb() * w * 0.44), y: Math.round(yFloor - A.ry * 1.9 - 16), rx: A.rx, ry: A.ry, lair: true, band: b };
         const band = [entry];
         if (entry !== hub) nodes.push(entry);
-        const ways = [[], []];
-        ways.forEach((way, k) => {
-          for (let i = 1; i <= 6; i++) {
-            const left = (i + k) % 2 === 0, y = entry.y + (ar.y - 70 - entry.y) * i / 7 + (Rb() - 0.5) * 50;
-            const x = left ? 150 + Rb() * (w * 0.4 - 150) : w * 0.6 + Rb() * (w * 0.4 - 150);
-            const n = { x, y, rx: 34 + Rb() * 34, ry: 20 + Rb() * 16, band: b, way: k };
-            way.push(n); nodes.push(n); band.push(n);
-          }
-        });
-        nodes.push(ar); band.push(ar);
         const keepOut = (x, y) => (Math.abs(x - ar.x) < ar.rx * 1.7 && y > ar.y - ar.ry * 2.2) || (b === 0 && Math.abs(x - hub.x) < 220 && y < hub.y + 100) || (b > 0 && Math.hypot(x - entry.x, y - entry.y) < 140);
-        for (let tries = 0; tries < 8000 && band.length < D.chambers; tries++) {
-          const x = 110 + Rb() * (w - 220), y = y0 + 60 + Rb() * (yFloor - 110 - y0 - 60);
-          if (keepOut(x, y) || band.some(n => Math.hypot(n.x - x, (n.y - y) * 1.3) < D.spacing)) continue;
-          const n = { x, y, rx: 30 + Rb() * 40, ry: 20 + Rb() * 20, band: b }; nodes.push(n); band.push(n);
-        }
         const idx = n => nodes.indexOf(n), have = new Set(), key = (a, c) => a < c ? a + ',' + c : c + ',' + a;
         const dd = (p, q) => Math.hypot(p.x - q.x, (p.y - q.y) * 1.2);
         const link = (p, q, main) => { const a = idx(p), c = idx(q), k = key(a, c); if (have.has(k)) return; have.add(k); edges.push({ a, b: c, d: dd(p, q), main, band: b }); };
-        for (const way of ways) { let prev = entry; for (const n of way) { link(prev, n, true); prev = n; } link(prev, ar, true); }
-        link(ways[0][2], ways[1][2], true); link(ways[0][4], ways[1][4], true);   // the two ways meet twice
-        const inTree = new Set([entry, ...ways[0], ...ways[1], ar]);
-        while (inTree.size < band.length) {
-          let best = null;
-          for (const p of inTree) { if (p === ar) continue; for (const q of band) { if (inTree.has(q)) continue; const d = dd(p, q); if (!best || d < best.d) best = { p, q, d }; } }
-          inTree.add(best.q); link(best.p, best.q, false);
-        }
-        for (const p of band) {
-          if (p === ar || p === entry) continue;
-          const near = band.filter(q => q !== p && q !== ar && q !== entry).sort((q1, q2) => dd(p, q1) - dd(p, q2) || idx(q1) - idx(q2)).slice(0, 3);
-          for (const q of near) if (dd(p, q) < 330 && Rb() < C.loopChance * 0.6) link(p, q, false);
+        if (D.layout === 'web') this.webBand(b, Rb, entry, ar, band, nodes, edges, keepOut, link, dd);
+        else {
+          const ways = [[], []];
+          ways.forEach((way, k) => {
+            for (let i = 1; i <= 6; i++) {
+              const left = (i + k) % 2 === 0, y = entry.y + (ar.y - 70 - entry.y) * i / 7 + (Rb() - 0.5) * 50;
+              const x = left ? 150 + Rb() * (w * 0.4 - 150) : w * 0.6 + Rb() * (w * 0.4 - 150);
+              const n = { x, y, rx: 34 + Rb() * 34, ry: 20 + Rb() * 16, band: b, way: k };
+              way.push(n); nodes.push(n); band.push(n);
+            }
+          });
+          nodes.push(ar); band.push(ar);
+          for (let tries = 0; tries < 8000 && band.length < D.chambers; tries++) {
+            const x = 110 + Rb() * (w - 220), y = y0 + 60 + Rb() * (yFloor - 110 - y0 - 60);
+            if (keepOut(x, y) || band.some(n => Math.hypot(n.x - x, (n.y - y) * 1.3) < D.spacing)) continue;
+            const n = { x, y, rx: 30 + Rb() * 40, ry: 20 + Rb() * 20, band: b }; nodes.push(n); band.push(n);
+          }
+          for (const way of ways) { let prev = entry; for (const n of way) { link(prev, n, true); prev = n; } link(prev, ar, true); }
+          link(ways[0][2], ways[1][2], true); link(ways[0][4], ways[1][4], true);   // the two ways meet twice
+          const inTree = new Set([entry, ...ways[0], ...ways[1], ar]);
+          while (inTree.size < band.length) {
+            let best = null;
+            for (const p of inTree) { if (p === ar) continue; for (const q of band) { if (inTree.has(q)) continue; const d = dd(p, q); if (!best || d < best.d) best = { p, q, d }; } }
+            inTree.add(best.q); link(best.p, best.q, false);
+          }
+          for (const p of band) {
+            if (p === ar || p === entry) continue;
+            const near = band.filter(q => q !== p && q !== ar && q !== entry).sort((q1, q2) => dd(p, q1) - dd(p, q2) || idx(q1) - idx(q2)).slice(0, 3);
+            for (const q of near) if (dd(p, q) < 330 && Rb() < C.loopChance * 0.6) link(p, q, false);
+          }
         }
         // carve this band: tunnels, then chambers with ledges in the big ones, then dirt plugs in a few tunnels
         for (const e of edges) {
@@ -1520,6 +1523,50 @@ const KWorld = (() => {
       this.lair = this.lairs[0];
       return { hub, nodes, edges, lairNode: null };
     }
+    // v2.0 (in trial, KData.deep.layout 'web'): a band as a web of short tunnels, not two highways. Chambers in layers
+    // down the band; the shortest set of links that joins them all (so the leaves are dead ends); some extra links for
+    // loops, never crossing another; the arena reached only from the last layer. Then the route check: the best way from
+    // the band's top to its arena is found and taken out, and if no second way is left, links are added until there is.
+    webBand(b, Rb, entry, ar, band, nodes, edges, keepOut, link, dd) {
+      const D = KData.deep, W = D.web, w = this.w, y0 = this.bandTop(b), top = y0 + 60, bot = ar.y - 40;
+      for (let li = 0; li < W.layers; li++) {
+        const ly0 = top + (bot - top) * li / W.layers, ly1 = top + (bot - top) * (li + 1) / W.layers;
+        let placed = 0;
+        for (let tries = 0; tries < 1500 && placed < W.perLayer; tries++) {
+          const x = 110 + Rb() * (w - 220), y = ly0 + Rb() * (ly1 - ly0);
+          if (keepOut(x, y) || band.some(n => Math.hypot(n.x - x, (n.y - y) * 1.3) < D.spacing)) continue;
+          const n = { x, y, rx: 26 + Rb() * 44, ry: 18 + Rb() * 22, band: b, layer: li }; nodes.push(n); band.push(n); placed++;
+        }
+      }
+      nodes.push(ar); band.push(ar);
+      const last = W.layers - 1, okPair = (p, q) => (p !== ar && q !== ar) || (p === ar ? q : p).layer >= last - 1;
+      const cand = [];
+      for (let i = 0; i < band.length; i++) for (let j = i + 1; j < band.length; j++) { const p = band[i], q = band[j], big = (p === ar || q === ar ? ar.rx : 0) + (p.hub || q.hub ? 110 : 0), d = dd(p, q), reach = W.maxLen + big * 0.9; if (d < reach && okPair(p, q)) cand.push({ p, q, d: d - big * 0.6 }); }   // to the arena and the hall, measured from their edges
+      cand.sort((A, B) => A.d - B.d || nodes.indexOf(A.p) - nodes.indexOf(B.p) || nodes.indexOf(A.q) - nodes.indexOf(B.q));
+      const crosses = (p, q, list) => list.some(e => { if (e.p === p || e.p === q || e.q === p || e.q === q) return false; const o = (a, b2, c) => Math.sign((b2.x - a.x) * (c.y - a.y) - (b2.y - a.y) * (c.x - a.x)); return o(p, q, e.p) !== o(p, q, e.q) && o(e.p, e.q, p) !== o(e.p, e.q, q); });
+      // the shortest set that joins every chamber
+      const root = new Map(band.map(n => [n, n])), find = n => { while (root.get(n) !== n) n = root.get(n); return n; };
+      const chosen = [], deg = new Map(band.map(n => [n, 0]));
+      const take = e => { chosen.push(e); deg.set(e.p, deg.get(e.p) + 1); deg.set(e.q, deg.get(e.q) + 1); };
+      for (const e of cand) { if ((e.p === ar || e.q === ar) && deg.get(ar) >= 1) continue; const a = find(e.p), c = find(e.q); if (a !== c && !crosses(e.p, e.q, chosen)) { root.set(a, c); take(e); } }
+      // the band's top gets a second tunnel out (the arena keeps one way in: Jaisah, finding it is part of the labyrinth)
+      for (const end of [entry]) { const e2 = cand.find(e => !chosen.includes(e) && (e.p === end || e.q === end) && !crosses(e.p, e.q, chosen)); if (e2 && deg.get(end) < 2) take(e2); }
+      // loops
+      for (const e of cand) { if (chosen.includes(e) || (e.p === ar || e.q === ar)) continue; if (deg.get(e.p) >= 4 || deg.get(e.q) >= 4 || Rb() > W.loops || crosses(e.p, e.q, chosen)) continue; take(e); }
+      const res = {}, added = 0;   // (v1.33 trial: one way to the arena is enough, Jaisah; the joining step above already guarantees it)
+      // for drawing and for placing Lodestones along them: the shortest way, then the shortest that shares none of its tunnels
+      const route = without => { const dist = new Map([[entry, 0]]), prev = new Map(), open = [entry], done = new Set();
+        while (open.length) { open.sort((A, B) => dist.get(A) - dist.get(B)); const n = open.shift(); if (done.has(n)) continue; done.add(n); if (n === ar) break;
+          for (const e of chosen) { if (without && without.has(e)) continue; const m = e.p === n ? e.q : e.q === n ? e.p : null; if (!m || done.has(m)) continue; const d = dist.get(n) + e.d; if (!dist.has(m) || d < dist.get(m)) { dist.set(m, d); prev.set(m, e); open.push(m); } } }
+        if (!dist.has(ar)) return null; const es = []; for (let n = ar; n !== entry;) { const e = prev.get(n); es.push(e); n = e.p === n ? e.q : e.p; } return es; };
+      const first = route(null), second = null;
+      if (first) for (const e of first) for (const n of [e.p, e.q]) if (n !== ar && n !== entry && n.way == null) n.way = 0;
+      if (second) for (const e of second) for (const n of [e.p, e.q]) if (n !== ar && n !== entry && n.way == null) n.way = 1;
+      for (const e of chosen) link(e.p, e.q, !!(first && first.includes(e)) || !!(second && second.includes(e)));
+      this.webStats = this.webStats || [];
+      const leaves = band.filter(n => n !== ar && n !== entry && deg.get(n) === 1).length, len = es => es ? Math.round(es.reduce((s, e) => s + e.d, 0)) : 0;
+      this.webStats[b] = { chambers: band.length, links: chosen.length, loops: chosen.length - band.length + 1, deadEnds: leaves, routes: first ? 1 : 0, added, routeLen: len(first), drop: Math.round(ar.y - entry.y), winding: first ? +(len(first) / (ar.y - entry.y)).toFixed(2) : 0 };
+    }
     // Last of all: the floors between the bands, each arena's walls, and the passages down with their gates. They are
     // bedrock, which nothing changes once the world is made. A gate opens when its boss falls (openGate).
     layBedrock() {
@@ -1563,13 +1610,14 @@ const KWorld = (() => {
         const L = this.lairs[g.band], sill = L.surface - 6 - G.above, top = sill - G.width, wall = Math.round(L.x + g.side * L.rx * 0.95);
         const bottom = this.bandTop(g.band + 1) + 80;   // (the floor's underside reaches at most 12 into the band below)
         const open = [];
-        for (let x = Math.min(wall, g.x - G.width); x <= Math.max(wall, g.x + G.width); x++) for (let y = top; y < sill; y++) open.push([x, y]);
+        const inner = wall - g.side * 30;   // (reaching 30 back into the arena: its wall there can be dirt, and the lining must not seal the way in)
+        for (let x = Math.min(inner, g.x - G.width); x <= Math.max(inner, g.x + G.width); x++) for (let y = top; y < sill; y++) open.push([x, y]);
         for (let y = top; y <= bottom; y++) for (let x = g.x - (G.width >> 1); x <= g.x + (G.width >> 1); x++) open.push([x, y]);
         // the sump: a pit just past the gate, so whatever spills through it stops there
         const sx = wall + g.side * 24; for (let y = sill; y < sill + 10; y++) for (let x = sx - 8; x <= sx + 8; x++) open.push([x, y]);
         const key = new Set(open.map(([x, y]) => y * w + x));
         for (const [x, y] of open) for (let dy = -G.lining; dy <= G.lining; dy++) for (let dx = -G.lining; dx <= G.lining; dx++) {
-          const xx = x + dx, yy = y + dy; if (key.has(yy * w + xx) || yy > bottom - 6) continue;
+          const xx = x + dx, yy = y + dy; if (key.has(yy * w + xx) || yy > bottom - 6 || g.side * (xx - wall) < 0) continue;   // no lining on the arena's side of its wall
           const i = yy * w + xx; if (!permMagma(i) && !(yy < sill && Math.abs(xx - L.x) < L.rx * 0.95 && mat[i] === M.EMPTY)) set(xx, yy, M.BEDROCK);
         }
         for (const [x, y] of open) set(x, y, M.EMPTY);
