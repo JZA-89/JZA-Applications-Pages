@@ -158,7 +158,7 @@ const KNet = (() => {
     rtt = Math.max(20, Math.min(400, rtt));
     delay = Math.max(2, Math.min(9, Math.ceil((rtt / 2 + 14) / (1000 / 60)) + 1));
     // v1.05: what a rebuild would otherwise reset: each hurt creature's health, the boss's, and where the guest stood
-    const gq = game.players[1], live = { foes: game.enemies.filter(e => !e.dead && e.hp < e.maxHp).slice(0, 400).map(e => [e.id, Math.round(e.hp)]), boss: game.boss && !game.boss.dead ? Math.round(game.boss.hp) : null,
+    const gq = game.players[1], live = { foes: game.enemies.filter(e => !e.dead && e.hp < e.maxHp).slice(0, 400).map(e => [e.id, Math.round(e.hp)]), bosses: (game.bosses || []).map(b => b && !b.dead ? Math.round(b.hp) : null),
       guestAt: gq ? { x: Math.round(gq.x), y: Math.round(gq.y), checkpoint: gq.checkpoint } : null };
     pend = { save: JSON.parse(JSON.stringify(data)), guest: guestPlayer, live, syncSeed: (Math.random() * 2147483647) | 0, delay, epoch: epoch + 1 };
     sendBig('world', { ...pend, meta: game.world.meta(), hashes: b64(game.world.chunkHashes()) });
@@ -170,7 +170,7 @@ const KNet = (() => {
     const gp = game.addPlayer(pend.guest), lv = pend.live;
     if (lv && typeof lv === 'object') {
       if (Array.isArray(lv.foes)) for (const f of lv.foes.slice(0, 400)) { const e = Array.isArray(f) && game.enemies[f[0]]; if (e && !e.dead && Number.isFinite(f[1])) e.hp = Math.max(1, Math.min(e.maxHp, f[1])); }
-      if (game.boss && Number.isFinite(lv.boss)) game.boss.hp = Math.max(1, Math.min(game.boss.maxHp, lv.boss));
+      if (Array.isArray(lv.bosses)) lv.bosses.forEach((hp, k) => { const b = game.bosses[k]; if (b && Number.isFinite(hp)) b.hp = Math.max(1, Math.min(b.maxHp, hp)); });
       const at = lv.guestAt;
       if (at && Number.isFinite(at.x) && Number.isFinite(at.y) && at.x > 8 && at.y > 8 && at.x < world.w - 8 && at.y < world.h - 8 && !game.collides(gp, at.x, at.y)) { gp.x = at.x; gp.y = at.y; if (Number.isInteger(at.checkpoint) && game.found.has(at.checkpoint)) gp.checkpoint = at.checkpoint; }
     }
@@ -208,7 +208,7 @@ const KNet = (() => {
           if (my !== session) return;
           try {
           pend = { save: b.save, guest: b.guest, live: b.live, syncSeed: b.syncSeed | 0, delay: Math.max(2, Math.min(9, b.delay | 0)), epoch: b.epoch | 0 };
-          const w = new KWorld.World(b.save.seed, b.meta.lift | 0, (b.meta.act | 0) % KData.acts.length);
+          const w = b.meta.deep ? new KWorld.World(b.save.seed, 0, 0, { deep: true }) : new KWorld.World(b.save.seed, b.meta.lift | 0, (b.meta.act | 0) % KData.acts.length);
           w.adopt(b.meta);
           const theirsH = new Uint32Array(unb64(b.hashes).buffer), mineH = w.chunkHashes(), need = [];
           for (let k = 0; k < mineH.length; k++) if (mineH[k] !== theirsH[k]) need.push(k);

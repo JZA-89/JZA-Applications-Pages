@@ -641,7 +641,7 @@ const KRender = (() => {
       this.drawSleepers(game, opt);
       for (const d of game.dummies) this.drawDummy(d);
       for (const e of game.enemies) if (!e.asleep && !e.dead) { if (e.kind === 'crawler') this.drawCrawler(e, game.time); else this.drawEnemy(e, game.time); }
-      if (game.boss && !game.boss.dead) this.drawBoss(game.boss, game);
+      for (const b of game.bosses || []) if (b && !b.dead) this.drawBoss(b, game);
       for (const pl of game.players) this.drawGolem(pl, game.time, opt.reduced);
       if (opt.actors) opt.actors(this);   // the intro's own figures, lit like everything else
       this.drawCaches(game);
@@ -1534,8 +1534,7 @@ const KRender = (() => {
       for (const l of game.world.lodestones) if (game.found.has(l.id)) this.light(l.x, l.y - 8, 18, [201, 182, 255], 0.5 + 0.12 * Math.sin(game.time * 2.5 + l.x));
       if (this._opt && this._opt.glow) this._opt.glow(this);   // the intro's lights
       if (this.rootTip) this.light(this.rootTip[0], this.rootTip[1], 7, [255, 110, 110], 0.28 + 0.12 * Math.sin(game.time * 2.2));   // the root at the hub's Lodestone, faintly alive
-      if (game.boss && !game.boss.dead && game.boss.trail) {
-        const b = game.boss;
+      for (const b of game.bosses || []) if (b && !b.dead && b.trail) {
         this.light(b.x, b.y - 6, 22, [255, 140, 50], 0.55);
         for (let i = 12; i < 72; i += 12) if (b.trail[i]) this.light(b.trail[i].x, b.trail[i].y, 12, [255, 120, 40], 0.3);
         if (b.state === 'bubble' && b.target) this.light(b.target.x, b.target.y, 26, [255, 210, 120], 0.75);

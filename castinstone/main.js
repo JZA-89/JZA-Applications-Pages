@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.28';
+  const VERSION = 'v1.29';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -297,6 +297,9 @@
 
   function regenLabel() { $('btnRegen').setAttribute('aria-checked', game.regen ? 'true' : 'false'); }
 
+  // v2.0: the act a golem is in: in the deep world, its band; in the old cave, the cave's act
+  const actNow = () => { const w = game.world, p = game.players[ME]; return w.deep && p ? w.bandAt(p.y) : game.act; };
+  const lairNow = () => { const w = game.world; return w.deep ? w.lairs[actNow()] : w.lair; };
   // ---------- modes: start, help (spell book), pause, map, rest, play ----------
   let began = false;   // this visit has been in play (the title is then the pause screen)
   let mode = 'start', confirmNew = false, panelTab = 'game', titleSub = false;   // titleSub: which page the title screen opened, if any
@@ -332,8 +335,8 @@
     if (m === 'end') { buildEnd(); $('btnDescend').focus({ preventScroll: true }); return; }
     if (m === 'map') { drawBigMap(); $('btnMapClose').focus({ preventScroll: true }); return; }
     const p = game.players[ME], started = m !== 'start' || hadSave;
-    $('panelEyebrow').textContent = KNet.on ? 'Co-op · the game goes on while this is open' : (m === 'start' ? KData.acts[game.act].name : `Paused · ${KData.acts[game.act].name}`);   // the version shows only in the title screen's corner
-    $('deeperRow').hidden = !game.won || KNet.busy; regenLabel(); showOpts();
+    $('panelEyebrow').textContent = KNet.on ? 'Co-op · the game goes on while this is open' : (m === 'start' ? KData.acts[actNow()].name : `Paused · ${KData.acts[actNow()].name}`);   // the version shows only in the title screen's corner
+    $('deeperRow').hidden = !game.won || KNet.busy || game.world.deep; regenLabel(); showOpts();
     $('btnGo').textContent = m === 'start' ? (hadSave ? 'Continue' : 'Start') : 'Resume';
     $('saveLine').innerHTML = !started ? '' : chip('star', `Level ${p.level}`) + (p.shards ? chip('shard', `${p.shards} shards`, 'teal') : '');
     $('panelLede').hidden = started;
@@ -346,7 +349,8 @@
       tile('rune', game.opened.size, w.caches.length, 'Relic caches', 'Runestones, tomes') +
       tile('book', game.read.size, game.tablets.length, 'Rune tablets', B.tabs ? `+${KData.treasure.boons.tablet.mana * B.tabs} mana so far` : 'A spell, +5 mana each') +
       tile('crown', B.champs, champs.length, 'Champions', B.champs ? `+${KData.treasure.boons.champion.hp * B.champs} health and mana so far` : '+20 health and mana each') +
-      tile('fire', B.cores, w.lair ? 1 : 0, w.lair ? KData.bosses[w.lair.boss].name : 'The last fight', w.lair ? (B.cores ? `${KData.bosses[w.lair.boss].core}: +40 mana` : `Guards the ${KData.bosses[w.lair.boss].core}`) : '') +
+      (w.deep ? tile('fire', B.cores, 3, 'Great foes', (() => { const L = w.lairs.find(q => !game.defeated.has(q.boss)); return L ? `Next: ${KData.bosses[L.boss].name}` : 'All have fallen'; })())
+        : tile('fire', B.cores, w.lair ? 1 : 0, w.lair ? KData.bosses[w.lair.boss].name : 'The last fight', w.lair ? (B.cores ? `${KData.bosses[w.lair.boss].core}: +40 mana` : `Guards the ${KData.bosses[w.lair.boss].core}`) : '')) +
       tile('star', p.known.length, Object.keys(KData.specials).length, 'Special spells', 'Five circles');
     showPanelTab(m === 'help' ? 'book' : home && titleSub ? titleSub : 'game');
     if (m === 'help') showSeg($('viewBook'), 'special');   // v1.08: the spell book key opens on the special spells
@@ -367,7 +371,7 @@
     const paused = mode === 'pause', saved = hadSave || began;
     $('tsGo').textContent = paused ? 'Resume' : hadSave ? 'Continue' : 'Begin';
     $('tsNew').hidden = !saved || KNet.busy;
-    $('tsSave').innerHTML = KNet.on ? 'Co-op: the game goes on while this is open' : saved ? `<b>Level ${p.level}</b> · ${game.world.biomes[game.world.biomeAt(p.x, p.y - 8)].name} · ${KData.acts[game.act].name}` : '';
+    $('tsSave').innerHTML = KNet.on ? 'Co-op: the game goes on while this is open' : saved ? `<b>Level ${p.level}</b> · ${game.world.biomes[game.world.biomeAt(p.x, p.y - 8)].name} · ${KData.acts[actNow()].name}` : '';
     if (KSave.unreadable) $('tsSave').textContent = 'Your saved game could not be read, so this is a new one. A copy of the old save has been kept.';   // v1.02
     $('tsVer').textContent = `Beta · ${VERSION}`;
     $('tsGo').focus({ preventScroll: true });
@@ -645,6 +649,7 @@
       }
       else if (e.type === 'found') toast(`Lodestone found · ${e.stone.hub ? 'the hub' : e.stone.region}`, 'stone');
       else if (e.type === 'ending') { save(true); endAt = 2.2; }
+      else if (e.type === 'gate') { save(true); toast('Somewhere in the lair, stone grinds open. The way down is clear.', 'big'); }
       else if (e.type === 'rest') { save(true); if (e.p === ME) KAudio.play('rest', 0, 0, 0, 0, 1); if (mode === 'play') setMode('rest'); }
       else if (e.type === 'save') save(true);
       else if (e.type === 'died') toast('Your golem crumbled. It rises again at the last Lodestone.', 'died');
@@ -797,7 +802,7 @@
       const wx = Math.floor(x0 + (x + 0.5) * s), wy = Math.floor(y0 + (y + 0.5) * s), o = y * W + x;
       if (wx < 0 || wy < 0 || wx >= w.w || wy >= w.h || !w.explored[(wy >> 5) * w.cw + (wx >> 5)]) { buf[o] = pk(8, 6, 12, W === mm.width ? 0 : 255); continue; }
       const m = w.get(wx, wy), B = game.world.biomes[w.biomeAt(wx, wy)].strata[0];
-      buf[o] = m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
+      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
         : KWorld.SOLID[m] || m === M.MUD ? pk(B[0] * 0.75, B[1] * 0.75, B[2] * 0.75) : pk(24, 20, 34);
     }
     const dot = (wx, wy, c, bigDot) => {
@@ -810,8 +815,7 @@
     }
     if (window.KLoot) window.KLoot.mapDots(game, dot, pk);
     for (const e of game.enemies) if (e.champion && !e.dead && w.explored[(e.home.y >> 5) * w.cw + (e.home.x >> 5)]) dot(e.home.x, e.home.y - 6, pk(255, 110, 180), true);
-    const L = w.lair;
-    if (L && !game.defeated.has(L.boss) && w.explored[(L.y >> 5) * w.cw + (L.x >> 5)]) { dot(L.x - 3 * s / 4, L.y, pk(255, 90, 40), true); dot(L.x + 3 * s / 4, L.y, pk(255, 90, 40), true); }
+    for (const L of w.deep ? w.lairs : w.lair ? [w.lair] : []) if (!game.defeated.has(L.boss) && w.explored[(L.y >> 5) * w.cw + (L.x >> 5)]) { dot(L.x - 3 * s / 4, L.y, pk(255, 90, 40), true); dot(L.x + 3 * s / 4, L.y, pk(255, 90, 40), true); }
     const p = game.players[ME];
     for (const q of game.players) if (q !== p) dot(q.x, q.y - 8, pk(120, 230, 255), true);   // a friend
     dot(p.x, p.y - 8, pk(255, 255, 255), true);
@@ -819,11 +823,15 @@
   }
   function drawBigMap() {
     const w = game.world, p = game.players[ME];
-    paintMap(bbuf, big.width, big.height, 0, 0, w.w / big.width);
+    if (w.deep) {   // v2.0: the band you are in, as large as the map's frame allows
+      const b = w.bandAt(p.y), top = w.bandTop(b), s = Math.max(w.w / big.width, KData.deep.band / big.height);
+      paintMap(bbuf, big.width, big.height, (w.w - big.width * s) / 2, top, s);
+    } else paintMap(bbuf, big.width, big.height, 0, 0, w.w / big.width);
     bctx.putImageData(bimg, 0, 0);
     const found = game.found.size, all = w.lodestones.length;
     const champs = game.enemies.filter(e => e.champion), left = champs.filter(e => !e.dead).length;
-    $('mapInfo').innerHTML = chip('map', `${game.world.biomes[w.biomeAt(p.x, p.y - 8)].name} · Level ${w.levelAt(p.x, p.y)}`) + chip('stone', `${found} of ${all} Lodestones`) + chip('crown', `${champs.length - left} of ${champs.length} champions beaten`);
+    const bandChip = w.deep ? chip('crown', KData.acts[w.bandAt(p.y)].name) : '';
+    $('mapInfo').innerHTML = bandChip + chip('map', `${game.world.biomes[w.biomeAt(p.x, p.y - 8)].name} · Level ${w.levelAt(p.x, p.y)}`) + chip('stone', `${found} of ${all} Lodestones`) + chip('crown', `${champs.length - left} of ${champs.length} champions beaten`);
   }
   $('mapBox').addEventListener('click', () => { if (mode === 'play') setMode('map'); });
   $('btnMapClose').addEventListener('click', () => setMode('play'));
@@ -997,12 +1005,14 @@
   function objective(dt) {
     if ((objTick -= dt) > 0) return;
     objTick = 0.5;
-    const p = game.players[ME], left = game.sealsLeft(), L = game.world.lair, bossName = L ? KData.bosses[L.boss].name : 'the last of them';
+    const p = game.players[ME], band = actNow(), left = game.sealsLeft(band), L = lairNow(), bossName = L ? KData.bosses[L.boss].name : 'the last of them';
     let title, hint;
-    if (game.won) { title = `${bossName} has fallen`; hint = KNet.busy ? 'The cave is yours' : 'A deeper cave waits: open the menu to descend'; }
+    const gate = game.world.deep && L && game.defeated.has(L.boss) && band < 2 ? game.world.gates[band] : null;
+    if (game.won) { title = `${bossName} has fallen`; hint = game.world.deep ? 'Nothing moves but you' : KNet.busy ? 'The cave is yours' : 'A deeper cave waits: open the menu to descend'; }
+    else if (gate) { title = 'The way down is open'; hint = Math.hypot(gate.wall - p.x, gate.y - p.y) < 300 ? `Through ${bossName.replace(/^The /, 'the ')}'s lair` : `Through the lair, to the ${dirTo(p, gate.wall, gate.y)}`; }
     else if (left > 0) {
       let c = null, bd = 1e9;
-      for (const e of game.enemies) if (e.champion && !game.defeated.has('champ:' + e.kind)) { const d = Math.hypot(e.home.x - p.x, e.home.y - p.y); if (d < bd) { bd = d; c = e; } }
+      for (const e of game.enemies) if (e.champion && !game.defeated.has('champ:' + e.kind) && (!game.world.deep || e.band === band)) { const d = Math.hypot(e.home.x - p.x, e.home.y - p.y); if (d < bd) { bd = d; c = e; } }
       title = `Break the seals · ${3 - left} of 3`;
       hint = c ? (bd < 260 ? `${c.champion} is close` : `${c.champion} waits to the ${dirTo(p, c.home.x, c.home.y)}, in the ${regionOf(c.home.x, c.home.y)}`) : '';
     } else { title = `Wake ${bossName}`; hint = L ? (Math.hypot(L.x - p.x, L.y - p.y) < 300 ? 'Its lair is close' : `Its lair lies to the ${dirTo(p, L.x, L.y)}, in the ${regionOf(L.x, L.y)}`) : ''; }
@@ -1025,18 +1035,19 @@
   const clock = s => { const h = Math.floor(s / 3600), mn = Math.floor(s % 3600 / 60); return h ? `${h} h ${mn} min` : `${mn} min`; };
   function buildEnd() {
     const p = game.players[ME], tile = (icon, big, name) => `<div class="jt done">${KIcon(icon)}<b>${big}</b><span>${name}</span></div>`;
-    const A = KData.acts, B = KData.bosses[game.world.lair.boss], next = A[(game.depth + 1) % A.length], nb = KData.bosses[next.boss];
-    $('endEyebrow').textContent = `${A[game.act].name} is won` + (game.depth >= A.length ? ` · depth ${game.depth + 1}` : '');
+    const A = KData.acts, deep = game.world.deep, act = deep ? 2 : game.act, B = KData.bosses[deep ? A[2].boss : game.world.lair.boss], next = A[(game.depth + 1) % A.length], nb = KData.bosses[next.boss];
+    $('endEyebrow').textContent = deep ? 'The world is still' : `${A[act].name} is won` + (game.depth >= A.length ? ` · depth ${game.depth + 1}` : '');
     $('endTitle').textContent = `${B.name} has fallen`;
-    $('endLine').textContent = A[game.act].ending || '';
-    $('endText').textContent = `The three seals are broken and the ${B.core} is yours. ` + (game.depth + 1 < A.length ? `Below lies ${next.name}: the ${next.biomes.map(b => b.name).join(', the ')}, creatures you have not met, three new champions and ${nb.name.replace(/^The /, 'the ')}.` : `The way down goes on. ${next.name} waits again, eight levels harder.`);
-    $('endNote').textContent = 'Everything below is eight levels stronger and the treasure is better. Your golem keeps its level, runestones, spells and shards. This cave is left behind for good.';
+    $('endLine').textContent = A[act].ending || '';
+    if (deep) { $('endText').textContent = `The Heartroot is gone, and the stone it held settles. You came up from the dark, through ${A.map(a => a.name.replace(/^The /, 'the ')).join(', ')}.`; $('endNote').textContent = 'A new game starts again in the waking hall, with a new world below it.'; }
+    else $('endText').textContent = `The three seals are broken and the ${B.core} is yours. ` + (game.depth + 1 < A.length ? `Below lies ${next.name}: the ${next.biomes.map(b => b.name).join(', the ')}, creatures you have not met, three new champions and ${nb.name.replace(/^The /, 'the ')}.` : `The way down goes on. ${next.name} waits again, eight levels harder.`);
+    if (!deep) $('endNote').textContent = 'Everything below is eight levels stronger and the treasure is better. Your golem keeps its level, runestones, spells and shards. This cave is left behind for good.';
     $('endStats').innerHTML = tile('star', p.level, 'Level') + tile('stats', clock(game.played), 'Time in the cave') + tile('skull', game.kills, 'Creatures felled') + tile('heart', game.deaths, 'Times crumbled') + tile('book', `${p.known.length}<small> of ${Object.keys(KData.specials).length}</small>`, 'Special spells') + tile('stone', `${game.found.size}<small> of ${game.world.lodestones.length}</small>`, 'Lodestones');
-    $('btnDescend').hidden = $('endNote').hidden = KNet.busy;
+    $('btnDescend').hidden = KNet.busy || deep; $('endNote').hidden = KNet.busy;
   }
   // a new, deeper cave: the golem and its progress go with it, the old cave is left behind
   function descend() {
-    if (KNet.busy || !game.won) return;
+    if (KNet.busy || !game.won || game.world.deep) return;
     const old = game, mine = KSave.packPlayer(old.players[ME]); delete mine.x; delete mine.y;
     game = new KGame.Game(randomSeed(), undefined, old.depth + 1); game.me = 0;
     KSave.applyPlayer(game, game.players[0], mine);

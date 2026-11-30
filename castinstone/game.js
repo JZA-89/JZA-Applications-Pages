@@ -8,6 +8,7 @@
 const KGame = (() => {
   const Math = KMath;   // the same arithmetic on every device (dmath.js)
   const { M, spells, spellKey, player: PD, dummy: DD, step: DT } = KData;
+  const FIXED_M = m => m === M.BEDROCK || m === M.SLAB;   // v2.0: what nothing passes through or changes
   const { World, makeRng, STATE, SOLID, ST } = KWorld;
   const counts = new Int32Array(KData.materials.length);
   const UI_CALLS = new Set(['spendPoint', 'equip', 'unequip', 'buyPoint', 'levelUpRune', 'breakRune', 'travel', 'setRegen', 'seeRune']);
@@ -19,13 +20,13 @@ const KGame = (() => {
   const MUD_SLOW = 0.35;    // enemy speed while in mud or coated
 
   class Game {
-    constructor(seed, world, depth) { this.seed = seed; this.found = new Set(); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; this.events = []; this.depth = Math.max(0, depth | 0); this.act = this.depth % KData.acts.length; this.played = 0; this.deaths = 0; this.kills = 0; this.regen = true; this.reset(false, world); }
+    constructor(seed, world, depth) { this.seed = seed; this.found = new Set(); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; this.events = []; this.depth = Math.max(0, depth | 0); this.act = this.depth % KData.acts.length; this.deep = world ? !!world.deep : !!KData.deepMode; this.played = 0; this.deaths = 0; this.kills = 0; this.regen = true; this.reset(false, world); }
 
     // Build (or rebuild) the cave from the seed. keepPlayers keeps the golems'
     // progress (levels, stats, runestones) and puts them at their checkpoint.
     reset(keepPlayers, world) {
       const kept = keepPlayers ? this.players : null, explored = keepPlayers && this.world ? this.world.explored : null;
-      this.world = world || new World(this.seed, this.depth * KData.cave.depthLevels, this.act);   // co-op hands over a cave already built
+      this.world = world || (this.deep ? new World(this.seed, 0, 0, { deep: true }) : new World(this.seed, this.depth * KData.cave.depthLevels, this.act));   // co-op hands over a cave already built
       if (explored) this.world.explored.set(explored);
       this.rand = makeRng(this.seed + 17);
       this.time = 0;
@@ -43,6 +44,7 @@ const KGame = (() => {
       if (kept) for (const p of kept) this.respawn(p);
       else { this.found = new Set([0]); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; }
       this.makeBoss();
+      this.syncGates();
       this.bits = [];   // shards flying to a player
       this.dummies = this.world.dummySpots.map((s, i) => this.makeDummy(s, i));
       this.waves = [];   // the wardens' ground waves (never saved)
@@ -65,6 +67,7 @@ const KGame = (() => {
       // the three deepest spots are tried first, so every cave has tablets that can teach the highest circles
       const deep = homes.slice().sort((a, b) => b.level - a.level).slice(0, 12);
       let fromDeep = 0;
+      if (w.deep) return this.makeDeepTablets(homes, R);
       for (const [k, h] of deep.concat(homes).entries()) {
         if (this.tablets.length >= T.tablets) break;
         if (k < deep.length && fromDeep >= 3) continue;
@@ -74,6 +77,22 @@ const KGame = (() => {
         let sp = null;
         for (const dx of [16, -16, 8, -8, 26, -26, 0]) { sp = w.standSpot(h.x + dx, h.y - 4, 12) || w.standSpot(h.x + dx, h.y - 14, 12); if (sp) break; }
         if (sp && !this.tablets.some(t => Math.hypot(t.x - sp.x, t.y - sp.y) < T.tabletApart)) { this.tablets.push({ id: this.tablets.length, x: sp.x, y: sp.y, level: h.level }); if (k < deep.length) fromDeep++; }
+      }
+    }
+    // v2.0: six a band in the deep world, in its lower two thirds, one of them among the band's deepest homes
+    makeDeepTablets(homes, R) {
+      const T = KData.treasure, w = this.world, per = 6;
+      for (let band = 0; band < 3; band++) {
+        const mine = homes.filter(h => w.bandAt(h.y) === band && h.level >= 8 * band + 3), deepest = mine.slice().sort((a, b) => b.level - a.level).slice(0, 6);
+        let n = 0;
+        for (const h of deepest.slice(0, 1).concat(mine)) {
+          if (n >= per) break;
+          if (this.tablets.some(t => Math.hypot(t.x - h.x, t.y - h.y) < T.tabletApart * 0.8)) continue;
+          if (w.lodestones.some(l => Math.hypot(l.x - h.x, l.y - h.y) < 60) || w.caches.some(c => Math.hypot(c.x - h.x, c.y - h.y) < 40)) continue;
+          let sp = null;
+          for (const dx of [16, -16, 8, -8, 26, -26, 0]) { sp = w.standSpot(h.x + dx, h.y - 4, 12) || w.standSpot(h.x + dx, h.y - 14, 12); if (sp) break; }
+          if (sp && !this.tablets.some(t => Math.hypot(t.x - sp.x, t.y - sp.y) < T.tabletApart * 0.8)) { this.tablets.push({ id: this.tablets.length, x: sp.x, y: sp.y, level: h.level }); n++; }
+        }
       }
     }
     tabletsTick() {
@@ -97,7 +116,9 @@ const KGame = (() => {
     // which homes hold the champions: chosen from the cave's own list, before any home changes kind
     // One champion in each region: at that region's highest-level piece of floor, away from the others and from the lair.
     championHomes() {
-      const CH = KData.champions, H = this.world.enemyHomes, L = this.world.lair, picked = [], out = new Map();
+      const CH = KData.champions, H = this.world.enemyHomes, picked = [], out = new Map();
+      if (this.world.deep) return this.deepChampionHomes();
+      const L = this.world.lair;
       KData.acts[this.act].order.forEach((kind, biome) => {
         const far = k => !picked.some(o => Math.hypot(H[o].x - H[k].x, H[o].y - H[k].y) < CH.apart) && !(L && Math.hypot(L.x - H[k].x, L.y - H[k].y) < 320) ;
         const ground = k => { const t = H[k].kind || 'crawler'; return t === 'crawler' || t === 'warden'; };
@@ -115,14 +136,37 @@ const KGame = (() => {
       });
       return out;
     }
+    // v2.0, the deep world: three champions in each band, one in each of its regions where it can, 450 apart and 300
+    // from the band's arena, the highest-level home first. Each holds a seal on that band's boss.
+    deepChampionHomes() {
+      const H = this.world.enemyHomes, w = this.world, picked = [], out = new Map();
+      for (let band = 0; band < 3; band++) {
+        const L = w.lairs[band];
+        KData.acts[band].order.forEach((kind, local) => {
+          const biome = band * 3 + local, ok = k => !out.has(k) && w.bandAt(H[k].y) === band && Math.hypot(L.x - H[k].x, L.y - H[k].y) > 300 && w.lodestones.every(l => Math.hypot(l.x - H[k].x, l.y - H[k].y) > 150) && !picked.some(o => Math.hypot(H[o].x - H[k].x, H[o].y - H[k].y) < 450);
+          const ground = k => { const t = H[k].kind || 'crawler'; return t === 'crawler' || t === 'warden'; };
+          const rank = (a, b) => H[b].level - H[a].level || a - b;
+          const all = H.map((h, k) => k);
+          // in the band's lower half (levels 5 to 8 of it), in the champion's own region where it reaches that deep
+          const deep = k => H[k].level >= 8 * band + 5;
+          let i = all.filter(k => H[k].biome === biome && deep(k) && ok(k) && ground(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => H[k].biome === biome && deep(k) && ok(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => deep(k) && ok(k) && ground(k)).sort((a, b) => (H[a].biome % 3 === local ? 0 : 1) - (H[b].biome % 3 === local ? 0 : 1) || rank(a, b))[0];
+          if (i == null) i = all.filter(k => ok(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => !out.has(k) && w.bandAt(H[k].y) === band).sort(rank)[0];
+          if (i != null) { picked.push(i); out.set(i, kind); }
+        });
+      }
+      return out;
+    }
     // Some crawler and moth homes hold a different creature, by region and level (KData.remix).
     // The choice comes from the home's number and the seed, not the random stream, so nothing else shifts.
     kindFor(home, i) {
-      const base = home.kind || 'crawler', rules = KData.acts[this.act].remix[base];
+      const band = this.world.deep ? Math.floor(home.biome / 3) : this.act, base = home.kind || 'crawler', rules = KData.acts[band].remix[base];
       if (!rules) return base;
       let roll = (Math.imul(i + 1, 0x9E3779B1) ^ this.seed) >>> 0;
       roll = Math.imul(roll ^ (roll >>> 16), 0x85EBCA6B); roll = Math.imul(roll ^ (roll >>> 13), 0xC2B2AE35); roll = ((roll ^ (roll >>> 16)) >>> 0) % 100;
-      for (const [kind, from, share] of rules[home.biome] || []) { if (home.level >= from && roll < share) return kind; roll -= share; }
+      for (const [kind, from, share] of rules[home.biome % 3] || []) { if (home.level >= from && roll < share) return kind; roll -= share; }
       return base;
     }
     makeChampions(champs) {
@@ -131,7 +175,7 @@ const KGame = (() => {
         const c = this.enemies[i];
         if (!c) continue;
         const E = KData.enemies[kind];
-        c.champion = KData.acts[this.act].champions[kind]; c.elite = false;
+        const band = this.world.deep ? this.world.bandAt(c.home.y) : 0; c.champion = KData.acts[this.world.deep ? band : this.act].champions[kind]; c.elite = false; c.band = band;
         c.w = Math.round(E.w * CH.size); c.h = Math.round(E.h * CH.size);
         if (kind === 'warden') {
           // it needs room to stand
@@ -152,7 +196,9 @@ const KGame = (() => {
       return null;
     }
 
-    get actors() { const a = this.players.concat(this.dummies, this.enemies); if (this.boss && !this.boss.dead) a.push(this.boss); return a; }
+    get actors() { const a = this.players.concat(this.dummies, this.enemies); for (const b of this.bosses) if (b && !b.dead) a.push(b); return a; }
+    // the boss shown and heard: the one of the band this device's golem is in (v2.0; the old cave has one)
+    get boss() { const bs = this.bosses || []; if (!this.world || !this.world.deep) return bs[0] || null; const p = this.players && this.players[this.me || 0]; return bs[p ? this.world.bandAt(p.y) : 0] || null; }
 
     // ---------- co-op ----------
     // A second golem joins: its progress comes from its own save (data), and it stands beside the first.
@@ -173,7 +219,7 @@ const KGame = (() => {
         for (let y = Math.max(0, cy - 1) * w.cs; y < Math.min(w.ch, cy + 2) * w.cs; y++) for (let x = Math.max(0, cx - 1) * w.cs, i = y * w.w + x; x < Math.min(w.cw, cx + 2) * w.cs; x++) h = Math.imul(h ^ w.mat[i++], 16777619);
       }
       for (const e of this.enemies) if (!e.asleep) { mix(e.x * 16); mix(e.y * 16); mix(e.hp * 4); }
-      if (this.boss) { mix(this.boss.x * 16); mix(this.boss.hp); }
+      for (const b of this.bosses) if (b) { mix(b.x * 16); mix(b.hp); }
       for (let k = 0; k < w.awake.length; k++) mix(w.awake[k]);
       return h >>> 0;
     }
@@ -372,7 +418,9 @@ const KGame = (() => {
       if (!S || !(S.range || S.dist)) return null;
       const c = this.chest(p), dx = Math.cos(p.aim), dy = Math.sin(p.aim);
       if (id === 'phase') {
-        for (let d = Math.min(S.dist, Math.max(8, p.aimDist)); d >= 6; d -= 1) {
+        // v2.0: it goes through walls, but never through bedrock or a footing (the deep world's floors would be no floor)
+        const fx = w.ray(p.x, p.y - p.h / 2, dx, dy, S.dist + 2, m => FIXED_M(m)), lim = fx.hit ? Math.max(0, fx.dist - 2) : 1e9;
+        for (let d = Math.min(S.dist, Math.max(8, p.aimDist), lim); d >= 6; d -= 1) {
           const x = p.x + dx * d, y = p.y + dy * d;
           if (x > 8 && y > 20 && x < w.w - 8 && y < w.h - 8 && !this.collides(p, x, y)) return { x, y, r: 8, feet: true };
         }
@@ -694,8 +742,11 @@ const KGame = (() => {
     // ---------- the goal ----------
     // Three champions hold the seals on the Emberwyrm's lair. While any stands, the wyrm sleeps under
     // its magma and nothing wakes or harms it. When it falls the cave is won, and a deeper one opens.
-    sealsLeft() { let n = 0; for (const e of this.enemies) if (e.champion && !this.defeated.has('champ:' + e.kind)) n++; return n; }
-    get won() { return !!this.world.lair && this.defeated.has(this.world.lair.boss); }
+    // band: in the deep world each band's champions hold its own boss's seals
+    sealsLeft(band) { let n = 0; for (const e of this.enemies) if (e.champion && !this.defeated.has('champ:' + e.kind) && (band == null || !this.world.deep || e.band === band)) n++; return n; }
+    get won() { if (this.world.deep) return this.defeated.has(KData.acts[2].boss); return !!this.world.lair && this.defeated.has(this.world.lair.boss); }
+    // v2.0: a band's gate is open once its boss has fallen, every time the world is built again (reset, load, co-op)
+    syncGates() { if (!this.world.deep) return; for (let b = 0; b < 2; b++) if (this.defeated.has(KData.acts[b].boss)) this.world.openGate(b); }
     loadExtra(x) {
       if (!x) return;
       if (typeof x.regen === 'boolean') this.regen = x.regen;
@@ -705,29 +756,30 @@ const KGame = (() => {
       if (Array.isArray(x.defeated)) this.defeated = new Set(x.defeated.filter(id => KData.bosses[id] || (typeof id === 'string' && id.startsWith('champ:'))));
       for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }
       if (Array.isArray(x.cores)) this.cores = new Set(x.cores.filter(c => typeof c === 'string'));
-      if (this.boss && this.defeated.has(this.boss.type)) this.boss = null;
+      this.bosses = this.bosses.map(b => b && this.defeated.has(b.type) ? null : b); this.syncGates();
       for (const k of ['played', 'deaths', 'kills']) if (Number.isFinite(x[k]) && x[k] >= 0) this[k] = x[k];
       for (const pl of this.players) this.applyStats(pl);
     }
 
     // ---------- the Emberwyrm ----------
     makeBoss() {
-      const L = this.world.lair;
-      this.boss = null;
-      if (!L || this.defeated.has(L.boss)) return;
-      // the wyrm is the cave's last fight: a level above anything else in it
-      const level = Math.max(L.level, 1 + this.world.enemyHomes.reduce((m, h) => Math.max(m, h.level), 0));
+      const w = this.world, lairs = w.deep ? w.lairs : w.lair ? [w.lair] : [];
+      this.bosses = lairs.map((L, band) => this.bossFor(L, band));
+    }
+    bossFor(L, band) {
+      if (!L || this.defeated.has(L.boss)) return null;
+      // the wyrm is the cave's last fight: a level above anything else in it (v2.0: in the deep world, one above its band: 9, 17, 25)
+      const level = this.world.deep ? 9 + 8 * band : Math.max(L.level, 1 + this.world.enemyHomes.reduce((m, h) => Math.max(m, h.level), 0));
       const B = KData.bosses[L.boss], lv = level - 1, stats = KData.baseStats();
       stats.attack = B.attack + B.perLevel.attack * lv; stats.defence = B.defence + B.perLevel.defence * lv;
       const hp = Math.round(B.hp * (1 + B.perLevel.hp * lv));
       if (L.boss !== 'emberwyrm') {   // the King and the Heartroot hang in the air over the lake; x, y are their middle
         const x = L.x, y = L.surface - 44;
-        this.boss = { kind: 'boss', type: L.boss, boss: true, level, x, y, vx: 0, vy: 0, w: 30, h: 36, segR: 16, home: { x, y }, hp, maxHp: hp, stats, dead: false, state: 'idle', t: 0, flash: 0,
+        return { kind: 'boss', type: L.boss, boss: true, band, lair: L, level, x, y, vx: 0, vy: 0, w: 30, h: 36, segR: 16, home: { x, y }, hp, maxHp: hp, stats, dead: false, state: 'idle', t: 0, flash: 0,
           engaged: false, shut: L.boss === 'heartroot', awayT: 0, touchT: 0, cd: 2, n: 0, strikes: [], trail: [{ x, y }], facing: 1, lastHurt: -9 };
-        return;
       }
       const x = L.x, y = L.surface + 18;
-      this.boss = { kind: 'boss', type: L.boss, boss: true, level, x, y, vx: 0, vy: 0, w: 18, h: 12, segR: 6,
+      return { kind: 'boss', type: L.boss, boss: true, band, lair: L, level, x, y, vx: 0, vy: 0, w: 18, h: 12, segR: 6,
         hp, maxHp: hp, stats, dead: false, state: 'swim', t: 0, flash: 0, engaged: false, awayT: 0, raged: false, touchT: 0,
         trail: Array.from({ length: 80 }, (_, i) => ({ x: x - i * 2, y })), facing: 1, lastHurt: -9 };
     }
@@ -738,9 +790,9 @@ const KGame = (() => {
       return best;
     }
     bossNear(b, x, y) { return this.bossNearest(b, x, y).d; }
-    lakeTop(x) {
+    lakeTop(x, L = this._lair || this.world.lair) {
       // the highest magma cell in this column of the lair
-      const L = this.world.lair, w = this.world;
+      const w = this.world;
       for (let y = Math.floor(L.y - L.ry); y < L.y + L.ry * 2; y++) if (w.get(Math.round(x), y) === M.MAGMA) return y;
       return null;
     }
@@ -750,12 +802,11 @@ const KGame = (() => {
       for (let yy = Math.round(y); yy < w.h - 2; yy++) { const m = w.get(Math.round(x), yy); if (m === M.MAGMA) return yy; if (SOLID[m]) return null; }
       return null;
     }
-    bossTick() {
-      const b = this.boss;
-      if (!b || b.dead) return;
+    bossTick() { for (const b of this.bosses) if (b && !b.dead) { this._lair = b.lair; this.oneBossTick(b); } this._lair = null; }
+    oneBossTick(b) {
       if (b.type === 'hollowking') return this.kingTick(b);
       if (b.type === 'heartroot') return this.heartTick(b);
-      const B = KData.bosses[b.type], L = this.world.lair, w = this.world;
+      const B = KData.bosses[b.type], L = b.lair, w = this.world;
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
       if (b.wetT > 0) b.wetT -= DT;
       if (b.slowT > 0) b.slowT -= DT;
@@ -776,7 +827,7 @@ const KGame = (() => {
         }
       } else {
         b.awayT = 0;
-        const seals = this.sealsLeft();
+        const seals = this.sealsLeft(b.band);
         if (seals > 0) {   // still sealed: it sleeps, and says so now and then
           if (this.time - (b.sealSaid ?? -99) > 25) { b.sealSaid = this.time; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} sleeps under its seals. ${seals === 1 ? 'One champion still stands' : seals + ' champions still stand'}.` }); }
           return;
@@ -943,12 +994,15 @@ const KGame = (() => {
     bossDefeated(b) {
       const B = KData.bosses[b.type], RU = KData.runes, p = b.lastHitBy && !b.lastHitBy.dead ? b.lastHitBy : this.players[0];
       b.dead = true; b.hp = 0;
-      this.events.push({ type: 'ending' });
+      const last = !this.world.deep || b.band === 2;
+      if (last) this.events.push({ type: 'ending' });
+      else { this.world.openGate(b.band); this.events.push({ type: 'gate', band: b.band }); }
       this.defeated.add(b.type); this.cores.add(B.region); for (const pl of this.players) this.applyStats(pl);
       this.gainXp(p, KData.progression.killXp(b.level, 'crawler', false) * B.xpMul, 'boss');
       p.shards = (p.shards || 0) + B.shardsMul * b.level;
       // each cave's last fight teaches something: the best of the fourth circle, then Cataclysm, then the best you do not yet know
-      if (this.depth === 1) this.tome(p, 'cataclysm'); else this.tome(p, null, this.depth ? 5 : 4, true);
+      const step = this.world.deep ? b.band : this.depth;   // the fourth circle's best, then Cataclysm, then the fifth's
+      if (step === 1) this.tome(p, 'cataclysm'); else this.tome(p, null, step ? 5 : 4, true);
       const first = this.hasRune(p, 'crucible') ? this.makeRune(b.level + 1, { tier: 3 }) : this.makeRune(b.level + 1, { type: 'crucible', tier: 3 });
       const second = this.makeRune(b.level + 1, { tier: 2 + (this.rand() < 0.4 ? 1 : 0) });
       // straight into the bag (it usually dies under the magma); dropped beside you only if the bag is full
@@ -1485,7 +1539,8 @@ const KGame = (() => {
         case 'blink': {
           const c0 = { x: p.x, y: p.y - p.h / 2 };
           let tx = p.x, ty = p.y;
-          for (let d = sp.dist; d > 0; d -= 1) {
+          const fx = w.ray(c0.x, c0.y, md.x, md.y, sp.dist + 2, m => FIXED_M(m)), lim = fx.hit ? Math.max(0, fx.dist - 2) : sp.dist;   // v2.0: never through bedrock
+          for (let d = Math.min(sp.dist, lim); d > 0; d -= 1) {
             const x = p.x + md.x * d, y = p.y + md.y * d;
             if (!this.collides(p, x, y) && !w.ray(c0.x, c0.y, md.x, md.y, d).hit) { tx = x; ty = y; break; }
             if (!this.collides(p, x, y) && d < sp.dist * 0.5) { tx = x; ty = y; break; }
@@ -1766,7 +1821,7 @@ const KGame = (() => {
           for (let o = -g.half; o <= g.half; o++) {
             const cx = Math.round(g.x + px * o - 0.5), cy = Math.round(g.y + py * o - 0.5);
             const m = w.get(cx, cy);
-            if (m === M.ROCK) continue;
+            if (m === M.ROCK || FIXED_M(m)) continue;   // v2.0: nor bedrock
             if (!w.inb(cx, cy)) continue;
             blocked = false;
             if (!SOLID[m]) {
@@ -1889,7 +1944,7 @@ const KGame = (() => {
           if (pr.kind === 'spear') {
             pr.travelled += sp * DT / n;
             if (hit) { this._at = { a: hit, x: pr.x, y: pr.y, dx: pr.vx, dy: pr.vy }; this.hurt(hit, pr.sp.power * (1 - (pr.sp.falloff || 0) * Math.min(1, pr.travelled / pr.sp.range)), pr.vx / sp * pr.sp.knock, pr.vy / sp * pr.sp.knock - 30, 'spear', pr.owner, pr.key); this.spark(pr.x, pr.y); pr.dead = true; break; }
-            if (m === M.ROCK) { this.spark(pr.x, pr.y); pr.dead = true; break; }
+            if (m === M.ROCK || FIXED_M(m)) { this.spark(pr.x, pr.y); pr.dead = true; break; }   // v2.0: a spear stops at bedrock too
             if (BLOCKS(m)) {
               w.explode(pr.x, pr.y, pr.sp.bore);
               pr.bore -= sp * DT / n;
@@ -2094,7 +2149,7 @@ const KGame = (() => {
 
     hurt(a, amount, kx, ky, kind, src, spell) {
       if (a.dead || amount <= 0 || a.away) return;
-      if (a.kind === 'boss' && (this.sealsLeft() > 0 || !a.engaged)) return;   // sealed, or (v1.01) not yet woken: it could be killed from outside its lair, where it never fights back
+      if (a.kind === 'boss' && (this.sealsLeft(a.band) > 0 || !a.engaged)) return;   // sealed, or (v1.01) not yet woken: it could be killed from outside its lair, where it never fights back
       if (a.kind === 'boss' && a.shut) amount *= KData.bosses[a.type].shut;   // the Heartroot, closed
       if (a.kind === 'player' && src && src.kind === 'player' && src !== a) amount *= 0.3;   // co-op: a friend's spell hurts, but much less
       if (src && src.kind === 'player') { a.lastHitBy = src; a.lastHitAt = this.time; }
@@ -2212,7 +2267,7 @@ const KGame = (() => {
         this.events.push({ type: 'save' });
       }
       if (a.kind === 'player') { this.deaths++; this.events.push({ p: a.id, type: 'died' }); } else if (a.kind !== 'dummy') this.kills++;
-      if (a.champion) { const n = this.sealsLeft(); this.events.push({ type: 'toast', kind: 'big', text: n ? `A seal breaks. ${n === 1 ? 'One remains' : n + ' remain'}.` : `The last seal breaks. ${this.world.lair ? KData.bosses[this.world.lair.boss].name : 'The last one'} can be woken.` }); }
+      if (a.champion) { const n = this.sealsLeft(a.band), L = this.world.deep ? this.world.lairs[a.band] : this.world.lair; this.events.push({ type: 'toast', kind: 'big', text: n ? `A seal breaks. ${n === 1 ? 'One remains' : n + ' remain'}.` : `The last seal breaks. ${L ? KData.bosses[L.boss].name : 'The last one'} can be woken.` }); }
       if (a.kind === 'player') ;
       else if (a.kind !== 'dummy' && a.lastHitBy && (a.elite || a.boss || this.rand() < KData.runes.dropChance)) {
         const n = a.boss ? 2 : 1;
@@ -2583,7 +2638,7 @@ const KGame = (() => {
     // lair at the height it marks (jump it, or be elsewhere); and a pulse that throws everyone near it
     // away. After each attack it opens for a few seconds, and that is when it can really be hurt.
     heartTick(b) {
-      const B = KData.bosses[b.type], L = this.world.lair, w = this.world;
+      const B = KData.bosses[b.type], L = b.lair, w = this.world;
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
       for (const k of ['wetT', 'slowT', 'burnT']) if (b[k] > 0) b[k] -= DT;
       const inLair = q => { const ax = (q.x - L.x) / (L.rx * 1.15), ay = (q.y - L.y) / (L.ry * 2); return ax * ax + ay * ay < 1; };   // v1.01: down to the lake's floor
@@ -2592,7 +2647,7 @@ const KGame = (() => {
       for (const q of near) { const d = Math.hypot(q.x - b.x, q.y - b.y); if (d < best) { best = d; p = q; } }
       if (!p) { b.awayT += DT; if (b.engaged && b.awayT > B.reset) { b.engaged = false; b.hp = b.maxHp; b.state = 'idle'; b.shut = true; b.lash = null; } return; }
       b.awayT = 0;
-      const seals = this.sealsLeft();
+      const seals = this.sealsLeft(b.band);
       if (seals > 0) { if (this.time - (b.sealSaid ?? -99) > 25) { b.sealSaid = this.time; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} sleeps under its seals. ${seals === 1 ? 'One champion still stands' : seals + ' champions still stand'}.` }); } return; }
       const set = s => { b.state = s; b.t = 0; };
       if (!b.engaged) { b.engaged = true; b.shut = true; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} begins to beat` }); this.sfx('stirs', b.x, b.y, 1.4); set('hover'); b.cd = 1.8; }
@@ -2650,7 +2705,7 @@ const KGame = (() => {
     // a fan of shards; a pull towards it that ends in a blast (get out of the ring); and lightning
     // that falls where a column of light marks the ground. Below half health there is more of each.
     kingTick(b) {
-      const B = KData.bosses[b.type], L = this.world.lair, w = this.world;
+      const B = KData.bosses[b.type], L = b.lair, w = this.world;
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
       for (const k of ['wetT', 'slowT', 'burnT']) if (b[k] > 0) b[k] -= DT;
       const inLair = q => { const ax = (q.x - L.x) / (L.rx * 1.15), ay = (q.y - L.y) / (L.ry * 2); return ax * ax + ay * ay < 1; };   // v1.01: down to the lake's floor
@@ -2664,7 +2719,7 @@ const KGame = (() => {
         return;
       }
       b.awayT = 0;
-      const seals = this.sealsLeft();
+      const seals = this.sealsLeft(b.band);
       if (seals > 0) {
         if (this.time - (b.sealSaid ?? -99) > 25) { b.sealSaid = this.time; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} sleeps under its seals. ${seals === 1 ? 'One champion still stands' : seals + ' champions still stand'}.` }); }
         return;

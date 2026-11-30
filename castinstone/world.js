@@ -580,7 +580,7 @@ const KWorld = (() => {
     meta() {
       const b64 = a => { let s = ''; for (let i = 0; i < a.length; i += 4096) s += String.fromCharCode.apply(null, a.subarray(i, i + 4096)); return btoa(s); };
       return { spawn: this.spawn, caches: this.caches, dummySpots: this.dummySpots, hub: this.hub, lair: this.lair, nodes: this.nodes, edges: this.edges, enemyHomes: this.enemyHomes, lodestones: this.lodestones,
-        broken: this.broken, cooled: this.cooled, blasts: this.blasts, bw: this.bw, lift: this.lift, act: this.act, biomeMap: b64(this.biomeMap), awake: b64(this.awake), changed: b64(this.changed) };
+        broken: this.broken, cooled: this.cooled, blasts: this.blasts, bw: this.bw, lift: this.lift, act: this.act, deep: this.deep, biomeMap: b64(this.biomeMap), awake: b64(this.awake), changed: b64(this.changed) };
     }
     adopt(m) {
       const put = (a, text) => { const s = atob(text); if (s.length === a.length) for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); };
