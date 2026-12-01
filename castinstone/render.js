@@ -867,6 +867,9 @@ const KRender = (() => {
           // reads as rock or bedrock
           const v = pal[m], band = Math.floor((wy + noise(wx, wy, 14, 141) * 6) / 3);
           c = hash(wx, wy, 142) < 0.035 ? pack(206, 132, 74) : v[(band & 1) * 2 + (hash(wx >> 2, band, 143) < 0.5 ? 0 : 1)][dd === 1 && e === 1 ? 1 : e];
+        } else if (m === M.BONE) {
+          // v1.50: old bone: ivory, with a darker grain along it and the odd crack
+          const v = pal[m]; c = hash(wx, wy, 158) < 0.05 ? pack(150, 138, 118) : v[(hash(wx >> 1, wy >> 2, 159) * v.length) | 0][dd === 1 && e === 1 ? 1 : e];
         } else if (m === M.RUNE) {
           // v1.46: a rune door: dressed blocks of blue-grey stone, cut with pale gold rune strokes that faintly glow
           const v = pal[m], row = Math.floor(wy / 6), bcol = Math.floor(wx / 4);

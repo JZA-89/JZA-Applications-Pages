@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.49';
+  const VERSION = 'v1.50';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -863,7 +863,7 @@
       const wx = Math.floor(x0 + (x + 0.5) * s), wy = Math.floor(y0 + (y + 0.5) * s), o = y * W + x;
       if (wx < 0 || wy < 0 || wx >= w.w || wy >= w.h || !w.explored[(wy >> 5) * w.cw + (wx >> 5)]) { buf[o] = pk(8, 6, 12, W === mm.width ? 0 : 255); continue; }
       const m = w.get(wx, wy), B = game.world.biomes[w.biomeAt(wx, wy)].strata[0];
-      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.HARDSTONE ? pk(128, 86, 62) : m === M.RUNE ? pk(96, 100, 140) : m === M.PANE ? pk(170, 226, 246) : m === M.THORN ? pk(70, 104, 56) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
+      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.HARDSTONE ? pk(128, 86, 62) : m === M.RUNE ? pk(96, 100, 140) : m === M.BONE ? pk(220, 208, 184) : m === M.PANE ? pk(170, 226, 246) : m === M.THORN ? pk(70, 104, 56) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
         : KWorld.SOLID[m] || m === M.MUD ? pk(B[0] * 0.75, B[1] * 0.75, B[2] * 0.75) : pk(24, 20, 34);
     }
     const dot = (wx, wy, c, bigDot) => {

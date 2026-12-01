@@ -19,7 +19,8 @@ const KData = (() => {
     SLAB: 19,    // v1.18: the dressed stone a Lodestone stands on
     BEDROCK: 20, // v2.0: the floors between the deep world's bands, and the arenas' walls: nothing breaks or melts it
     HARDSTONE: 21, // v1.37: seams that seal the diggers' vaults; no spell breaks it, only a golem with Delver's claws digs it
-    RUNE: 22, PANE: 23, THORN: 24,   // v1.46: the other locks: rune doors (Hollow crown), crystal panes (Mirror shard), living thorn (Root graft)
+    RUNE: 22, PANE: 23, THORN: 24, BONE: 25,   // (v1.50: the Bone Orchard's giant ribs)
+      // v1.46: the other locks: rune doors (Hollow crown), crystal panes (Mirror shard), living thorn (Root graft)
   };
 
   const materials = [];
@@ -75,6 +76,8 @@ const KData = (() => {
     colors: [[150, 214, 236], [176, 228, 246], [130, 196, 224], [204, 240, 252]] };
   materials[M.THORN] = { desc: 'Living thorn. Fire only scorches it and nothing digs it; it parts for the Root graft.', name: 'Thorn', state: 'static', solid: true, hard: true, density: 99,
     colors: [[60, 92, 52], [74, 108, 58], [50, 76, 46], [96, 70, 50]] };
+  materials[M.BONE] = { desc: 'Old bone, huge and dry. Spells break it.', name: 'Bone', state: 'static', solid: true, density: 99,
+    colors: [[226, 214, 190], [206, 194, 170], [236, 228, 208], [188, 176, 152]] };
   materials[M.BRICK] = { desc: 'Old masonry. Hands cannot dig it; blasts and digging spells break it.', name: 'Brick', state: 'static', solid: true, density: 99,
     colors: [[150, 136, 114], [138, 124, 104], [162, 148, 122], [126, 114, 98]] };
 

@@ -1439,6 +1439,7 @@ const KWorld = (() => {
       // v1.45 (review): no creature lives in the Heartroot's chamber but the heart itself
       for (const L of this.lairs || []) if (L.chamber) { const C = L.chamber; this.enemyHomes = this.enemyHomes.filter(hm => !(hm.x > C.x0 - 8 && hm.x < C.x1 + 8 && hm.y > C.top - 8 && hm.y < C.floor + 4)); }
       if (this.deep) this.buildChampionLairs();   // v1.47 (plan step 6)
+      if (this.deep) this.buildLandmarks();   // v1.50 (plan step 8)
       if (this.deep) this.layBedrock();   // v2.0: last, so nothing made after it can cut through
       if (this.hallPiers) { this.decor.push(...this.hallPiers); delete this.hallPiers; }
       this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
@@ -1866,6 +1867,90 @@ const KWorld = (() => {
         }
         this.champLairs.push(L);
       }
+    }
+
+    // v1.50 (plan step 8): one great landmark a band. The diggers' town (houses of brick in the chambers round the waking
+    // hall), the Sunless Sea (a lake in the second band, the King's two sunken rooms on its floor,
+    // reached only with the Tide stone), the Bone Orchard (giant ribcages overgrown with roots in the third band). Each is
+    // built on a chamber's floor where it fits clear of every lock, Lodestone, arena, lair and the bedrock. (The lake is 280
+    // across and 50 deep, the orchard 220 across.)
+    siteOK(x, fy, b, half, up, down, dry) {   // (dry: no remains anywhere in it: a lake would put them under water)
+      const { w, mat } = this, D = KData.deep, x0 = x - half - 6, x1 = x + half + 6, y0 = fy - up - 8, y1 = fy + down + 8;
+      if (x0 < 40 || x1 > w - 40 || y0 < this.bandTop(b) + 30 || y1 > this.bandTop(b) + D.band - D.floor - 30) return false;
+      if (this.hall && x1 > this.hall.x0 - 40 && x0 < this.hall.x1 + 40 && y0 < this.hall.floor + 60 && y1 > this.hall.floor - 160) return false;
+      for (const L of this.lairs) if (Math.abs(L.x - x) < L.rx * 1.3 + half + 60 && fy + down > L.y - (L.chamber ? 420 : L.ry * 2.4) - 60 && y0 < L.y + L.ry * 2 + 40) return false;
+      if ((this.barriers || []).some(q => q.x > x0 - 30 && q.x < x1 + 30 && q.y > y0 - 30 && q.y < y1 + 30)) return false;
+      if ([...this.caches, ...(this.echoes || [])].some(q => q.x > x0 - 8 && q.x < x1 + 8 && q.y > fy + 3 && q.y < y1 + 10)) return false;   // (one under its floor; those above are set down on it)
+      if (dry && (this.echoes || []).some(q => Math.abs(q.x - x) < half + 12 && q.y > y0 - 8 && q.y < y1 + 10)) return false;
+      if (this.lodestones.some(l => Math.abs(l.x - x) < half + 110 && l.y > y0 - 90 && l.y < y1 + 60)) return false;
+      if ((this.champLairs || []).some(L => L.ok && Math.abs(L.x - x) < half + 130 && L.y > y0 - 100 && L.y < y1 + 100)) return false;
+      if ((this.landmarks || []).some(L => Math.abs(L.x - x) < half + L.half + 40 && Math.abs(L.y - fy) < up + 120)) return false;
+      for (let y = y0; y <= y1; y += 2) for (let xx = x0; xx <= x1; xx += 2) if (FIXED[mat[y * w + xx]] || mat[y * w + xx] === M.BRICK) return false;
+      return true;
+    }
+    buildLandmarks() {
+      const { w, mat } = this, nodes = this.nodes, R = makeRng(this.seed ^ 0x1a2d3a);
+      this.landmarks = [];
+      const at = (x, y) => mat[y * w + x], put = (x, y, m) => { const i = y * w + x; if (FIXED[mat[i]]) return i; mat[i] = m; this.life[i] = 0; return i; };
+      const arch = (x, fy, rx, ry) => { for (let y = fy - ry - 2; y < fy; y++) for (let xx = x - rx - 2; xx <= x + rx + 2; xx++) { const ex = (xx - x) / rx, ey = (y - fy) / ry; if (ex * ex + ey * ey < 1) put(xx, y, M.EMPTY); } };
+      const floor = (x, fy, half, d) => { for (let y = fy; y < fy + d; y++) for (let xx = x - half; xx <= x + half; xx++) if (!SOLID[at(xx, y)]) put(xx, y, M.DIRT); };
+      const reseat = (x, fy, half, up) => { for (const q of this.caches) if (Math.abs(q.x - x) < half + 4 && q.y > fy - up - 4 && q.y <= fy + 2 && !q.sealed) q.y = this.floorBelow(q.x, Math.min(q.y, fy) - 2);
+        for (const e of this.echoes || []) if (Math.abs(e.x - x) < half + 4 && e.y > fy - up - 4 && e.y <= fy + 2) { const d = this.decor.find(o => o.name === 'remains' && o.x === e.x - 6 && o.y === e.y - 5); e.y = this.floorBelow(e.x, Math.min(e.y, fy) - 2); if (d) d.y = e.y - 5; } };
+      const cand = (b, lo, hi, minR) => nodes.filter(n => n.band === b && !n.hub && !n.lair && n.rx >= minR && n.y > this.bandTop(b) + lo && n.y < this.bandTop(b) + hi);
+      const D = KData.deep;
+      // 1. the diggers' town: three houses of brick, each with two doors and a lamp, in the chambers nearest the waking hall
+      { const hub = this.hub, houses = [];
+        const list = cand(0, 40, D.band * 0.5, 26).map(n => ({ n, d: Math.hypot(n.x - hub.x, n.y - hub.y) })).filter(o => o.d > 200 && o.d < 900).sort((a, c) => a.d - c.d);
+        for (const { n } of list) {
+          if (houses.length >= 3) break;
+          const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
+          if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 0, 24, 34, 4)) continue;
+          arch(x, fy, 30, 34); floor(x, fy, 22, 4); reseat(x, fy, 30, 34);
+          const x0 = x - 17, x1 = x + 17, top = fy - 26;
+          for (let y = top; y < fy; y++) for (let xx = x0; xx <= x1; xx++) { const wall = xx <= x0 + 1 || xx >= x1 - 1, roof = y <= top + 2; if (roof || (wall && y < fy - 18)) put(xx, y, M.BRICK); else put(xx, y, M.EMPTY); }
+          for (let xx = x0 - 3; xx <= x1 + 3; xx++) put(xx, top, M.BRICK);   // the eaves
+          this.decor.push({ kind: 'lamp', x, y: top + 9, hold: [x, top + 2] }); put(x, top + 2, M.WOOD);
+          this.decor.push({ kind: 'banner', x: x0 - 1, y0: top + 3, len: 12, col: [120, 46, 52], seed: x });
+          houses.push({ x, y: fy });
+        }
+        if (houses.length) this.landmarks.push({ kind: 'town', band: 0, x: houses[0].x, y: houses[0].y, half: 30, houses }); }
+      // 2. the Sunless Sea: a lake under a high arch; its two sunken rooms are tide wells' caches (a current up them)
+      { for (const [RX, UP, DN] of [[140, 58, 50], [110, 52, 44]]) for (const n of cand(1, 100, D.band * 0.75, 22).sort((a, c) => (c.rx * c.ry) - (a.rx * a.ry))) {   // (a smaller lake where the larger fits nowhere)
+          if (this.landmarks.some(L => L.kind === 'sea')) break;
+          const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
+          if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, RX, UP, DN, true)) continue;
+          arch(x, fy, RX, UP); reseat(x, fy, RX, UP);
+          for (let y = fy; y < fy + DN + 8; y++) for (let xx = x - RX - 8; xx <= x + RX + 8; xx++) {   // the basin: water inside, sound stone round it (a tunnel that met it below the water is closed there)
+            const ex = (xx - x) / RX, ey = (y - fy) / DN, d = ex * ex + ey * ey;
+            if (d < 1) put(xx, y, M.WATER); else if (d < 1.18 && !SOLID[at(xx, y)]) put(xx, y, M.ROCK); else if (d < 1.18 && STATE[at(xx, y)] === ST.liquid) put(xx, y, M.ROCK);
+          }
+          const rooms = [];
+          for (const f of [-0.45, 0.4]) {
+            const cx = Math.round(x + f * RX), bot = this.floorBelow(cx, fy + 2);
+            for (let y = bot - 19; y < bot; y++) for (const sx of [cx - 14, cx + 13]) for (let xx = sx; xx < sx + 2; xx++) put(xx, y, M.BRICK);   // a sunken room: two brick piers and a lintel, room for a golem between
+            for (let xx = cx - 16; xx <= cx + 16; xx++) for (let y = bot - 21; y < bot - 19; y++) put(xx, y, M.BRICK);
+            const ci = this.caches.length; this.caches.push({ id: ci, x: cx, y: bot, kind: 'sunken room', level: this.levelAt(cx, bot), sealed: 'tide' });
+            this.barriers.push({ kind: 'tide', power: 'tide', x: cx, y: bot - 8, band: 1, cache: ci, box: [cx - 12, fy - 2, cx + 12, bot], sea: true });
+            rooms.push({ x: cx, y: bot });
+          }
+          this.landmarks.push({ kind: 'sea', band: 1, x, y: fy, half: RX, rooms });
+          break;
+        } }
+      // 3. the Bone Orchard: three giant ribcages over a level floor, roots grown through them
+      { for (const n of cand(2, 100, D.band * 0.75, 22).sort((a, c) => (c.rx - a.rx))) {
+          const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y)), RX = 110, UP = 66;
+          if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 2, RX, UP, 6)) continue;
+          arch(x, fy, RX, UP); floor(x, fy, RX - 4, 6); reseat(x, fy, RX, UP);
+          for (const off of [-66, 0, 66]) {
+            const cx = x + off, sy = fy - 48;
+            for (let xx = cx - 28; xx <= cx + 28; xx++) for (let y = sy - 1; y <= sy + 1; y++) put(xx, y + Math.round(Math.sin((xx - cx) / 9) * 1.5), M.BONE);   // the spine
+            for (let k = 0; k < 6; k++) { const rx = cx - 24 + k * 9 + (k > 2 ? 4 : 0); for (let t = 0; t <= 26; t++) { const xx = rx + Math.round(Math.sin(t / 26 * Math.PI) * 5), y = sy + 1 + t; put(xx, y, M.BONE); put(xx + 1, y, M.BONE); } }   // ribs, bowed, ending well above a golem's head
+            for (let y = sy - 6; y <= sy + 4; y++) for (let xx = cx + 28; xx <= cx + 38; xx++) if (Math.hypot(xx - cx - 33, y - sy + 1) < 5.5) put(xx, y, M.BONE);   // the skull
+            for (let r = 0; r < 2; r++) { let rx = cx - 20 + R() * 40, ry = sy - 2; for (let s = 0; s < 40; s++) { rx += (R() - 0.5) * 3; ry += 0.6 + R() * 0.5; const xx = Math.round(rx), y = Math.round(ry); if (y >= fy - 1) break; if (at(xx, y) === M.EMPTY) put(xx, y, M.WOOD); if (at(xx + 1, y) === M.EMPTY) put(xx + 1, y, M.WOOD); } }   // roots
+          }
+          this.landmarks.push({ kind: 'orchard', band: 2, x, y: fy, half: RX });
+          break;
+        } }
     }
 
     // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------
