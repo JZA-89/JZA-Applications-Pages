@@ -22,6 +22,7 @@ const KRender = (() => {
     arrowL: ['ppppppppp', 'pppcppppp', 'ppcpppppp', 'pcccccccp', 'ppcpppppp', 'pppcppppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
     arrowD: ['ppppppppp', 'ppppcpppp', 'ppppcpppp', 'ppcpcpcpp', 'pppcccppp', 'ppppcpppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
     furnace: ['....pppppppp....', '..pppppppppppp..', '.ppppkkkkkkpppp.', '.pppkooooookppp.', 'pppkooyyyyookppp', 'ppkooyyyyyyookpp', 'ppkoyyyyyyyyokpp', 'pkooyyyyyyyyookp', 'pkooyyyyyyyyookp', 'pkooooooooooookp', 'pkkkkkkkkkkkkkkp', 'pppppppppppppppp'],
+    remains: ['....w.......', '...www.s....', '...wkw..s...', 'wd.ddwwdds..', '.wwdwwdwwddw'],
     anvil: ['.iiiiiiiiii.', 'iiiiiiiiiiii', '..iiiiiiii..', '....iiii....', '....iiii....', '..iiiiiiii..'],
     throne: ['.....ggggg.....', '....gpppppg....', '....pprrrpp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '..ppprrrrrppp..', '..pgpppppppgp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '.ppp.......ppp.', 'ppppppppppppppp'],
     wheel: ['..iiiii..', '.i..i..i.', 'i...i...i', 'i...i...i', 'iiiigiiii', 'i...i...i', 'i...i...i', '.i..i..i.', '..iiiii..'],

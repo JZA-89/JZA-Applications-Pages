@@ -7,7 +7,7 @@
    broken save never replaces a good one. */
 
 const KSave = (() => {
-  const KEY = KData.deepMode ? 'castinstone.save.v23' : 'castinstone.save.v14';   // v1.42: the drowned forge (v1.41: v22, the heart chamber; v1.40: v21; v1.39: v20, the throne hall; v1.38: v19; v1.37: v18, vaults and wells; v1.36: v17, rooms and dead ends; v1.35: v16, the labyrinth; v1.31 to v1.34: v15); v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
+  const KEY = KData.deepMode ? 'castinstone.save.v24' : 'castinstone.save.v14';   // v1.43: the story in the cave (v1.42: v23, the drowned forge; v1.41: v22, the heart chamber; v1.40: v21; v1.39: v20, the throne hall; v1.38: v19; v1.37: v18, vaults and wells; v1.36: v17, rooms and dead ends; v1.35: v16, the labyrinth; v1.31 to v1.34: v15); v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
   const VERSION = 1;
 
   // a golem's progress (also what a guest brings to a co-op game, and takes home)
@@ -112,7 +112,7 @@ const KSave = (() => {
   function load() {
     let t = null;
     try { t = localStorage.getItem(KEY); } catch (e) { return null; }
-    try { for (let v = 1; v < 14; v++) localStorage.removeItem('castinstone.save.v' + v); localStorage.removeItem('castinstone.save.v15'); localStorage.removeItem('castinstone.save.v16'); localStorage.removeItem('castinstone.save.v17'); localStorage.removeItem('castinstone.save.v18'); localStorage.removeItem('castinstone.save.v19'); localStorage.removeItem('castinstone.save.v20'); localStorage.removeItem('castinstone.save.v21'); localStorage.removeItem('castinstone.save.v22'); } catch (e) {}
+    try { for (let v = 1; v < 14; v++) localStorage.removeItem('castinstone.save.v' + v); localStorage.removeItem('castinstone.save.v15'); localStorage.removeItem('castinstone.save.v16'); localStorage.removeItem('castinstone.save.v17'); localStorage.removeItem('castinstone.save.v18'); localStorage.removeItem('castinstone.save.v19'); localStorage.removeItem('castinstone.save.v20'); localStorage.removeItem('castinstone.save.v21'); localStorage.removeItem('castinstone.save.v22'); localStorage.removeItem('castinstone.save.v23'); } catch (e) {}
     if (!t) return null;
     let g = null;
     try { g = restore(JSON.parse(t)); } catch (e) { g = null; }

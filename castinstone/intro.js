@@ -133,6 +133,48 @@ const KIntro = (() => {
     o.R.motes.length = 0;
     sound('mood', 'intro');
   }
+  // v1.43 (plan step 5): the ending, played on the same set as the opening: outside the mountain at night in falling
+  // snow; the snow stops, the light comes, the snow on the ground goes back to water and the ground greens, and the
+  // diggers walk home to the mountain; the lines are KData.story.ending. A press asks, a second skips, as the opening.
+  function startEnding(o) {
+    stop(true);
+    const set = buildSet();
+    const out = set.biomes.find(B => B.id === 'outside'); if (out) { out.bg = [88, 66, 70]; out.crust = [226, 230, 238]; }   // a sky the dawn can warm (dark at night all the same)
+    S = { o, mode: 'ending', lines: KData.story.ending, t: -1.2, set, jobs: [], parts: [], fx: [], cues: new Set(), acc: 0, black: 1, cam: { x: 214, y: FLOOR - 46 }, real: false, hint: 0, done: false,
+      diggers: [], specks: [], golems: [], roots: [], lamps: [], columns: [], banners: [], king: null, enemies: [], boss: null, heart: null, shake: 0, sock: 0, quiet: !!o.quiet, day: 0, snow: [], green: [] };
+    S.scene = { world: set, players: [{ x: 0, y: 0, dead: true, id: 0, slots: [null, null], facing: 1, aim: 0, skin: 0, hp: 1, maxHp: 1, chips: [], channels: {} }], me: 0, enemies: S.enemies, dummies: [], bosses: [], champs: [],
+      time: 0, shake: 0, loot: [], bits: [], projectiles: [], parts: S.parts, fx: S.fx, tablets: [], found: new Set(), opened: new Set(), read: new Set() };
+    // snow lying on the ground outside, and the ground under it that will green
+    for (let x = 6; x < FACE(FLOOR) - 4; x++) { let y = FLOOR - 60; while (y < FLOOR + 10 && !set.solid(x, y)) y++; if (y >= FLOOR + 10) continue;
+      for (const dy of [1, 2]) if (set.get(x, y - dy) === M.EMPTY) { set.put((y - dy) * SW + x, M.ICE); S.snow.push((y - dy) * SW + x); }
+      if (set.get(x, y) === M.DIRT) S.green.push(y * SW + x); }
+    for (let k = 0; k < 7; k++) digger(-30 - k * 26, FLOOR - 1, { home: 318 - k * 14 - (k % 2) * 4, vx: 0 });
+    const el = $('intro'); el.hidden = false; el.className = 'intro' + (o.reduced ? ' still' : '');
+    $('inSocks').innerHTML = ''; $('inSkip').textContent = ''; $('inLine').textContent = '';
+    o.R.motes.length = 0;
+    sound('mood', 'intro');
+  }
+  function endingUpdate(dt) {
+    const t = S.t, w = S.set;
+    S.black = t < 1 ? 1 - ease(span(t, -1.2, 1)) : ease(span(t, 27.4, 28.8));
+    S.day = ease(span(t, 8.6, 19));
+    if (S.parts.length < 420 && t < 11) for (let k = 0; k < (t < 6 ? 2 : 1); k++) if (Math.random() < 1 - span(t, 4, 11)) { const x = Math.random() * 400, y = S.cam.y - 130 + (S.parts.length < 60 ? Math.random() * 180 : 0); if (x < FACE(y) - 6) S.parts.push({ x, y, vx: -8 + Math.random() * 10, vy: 26 + Math.random() * 22, mat: -1, color: [226, 232, 246], life: 9, g: 0, snow: true }); }
+    // the snow goes back to water, then the ground greens, from the mountain outwards
+    const melt = Math.floor(S.snow.length * span(t, 13.4, 18));
+    for (let k = S.melted || 0; k < melt; k++) { const i = S.snow[S.snow.length - 1 - k]; if (w.mat[i] === M.ICE) { w.put(i, M.WATER); w.wakeAt(i % SW, (i / SW) | 0); } }
+    S.melted = melt;
+    const grow = Math.floor(S.green.length * span(t, 15.5, 22));
+    for (let k = S.greened || 0; k < grow; k++) { const i = S.green[S.green.length - 1 - k]; if (w.mat[i] === M.DIRT) { w.put(i, M.MOSS); w.wakeAt(i % SW, (i / SW) | 0); } }
+    S.greened = grow;
+    // they come home
+    for (const d of S.diggers) {
+      const tx = lerp(-30 - S.diggers.indexOf(d) * 26, d.home, ease(span(t, 17.4, 25.2)));
+      d.vx = tx > d.x + 0.05 ? 1 : 0; d.x = tx; d.face = 1;
+      let y = FLOOR + 8; while (y > FLOOR - 28 && w.solid(Math.round(d.x), y - 1)) y--; d.y = y;
+    }
+    S.cam.x = lerp(214, 262, ease(span(t, 14, 26)));
+    if (t >= 28.8) { finish(); return; }
+  }
   const lamp = (x, y, at) => { const d = { kind: 'lamp', x, y, lit: 0, at }; S.set.decor.push(d); S.lamps.push(d); return d; };
   const digger = (x, y, o = {}) => { const d = { x, y, face: 1, hood: HOODS[S.diggers.length % HOODS.length], lit: 1, swing: 0, vx: 0, bow: 0, gone: false, ...o }; S.diggers.push(d); return d; };
 
@@ -194,6 +236,7 @@ const KIntro = (() => {
 
   // ---------- the story, moment by moment ----------
   function update(dt) {
+    if (S.mode === 'ending') return endingUpdate(dt);
     const t = S.t, w = S.set, sc = S.scene;
     S.shake = Math.max(0, S.shake - dt * 9);
     if (!S.real) runJobs(t);
@@ -467,6 +510,7 @@ const KIntro = (() => {
       STRIKES.forEach(([el], k) => { for (let i = 0; i < 5; i++) { const a = k * Math.PI / 2 + f * 9 - i * 0.22, r = (30 - 26 * back) * (1 - i * 0.04); R.light(891 + Math.cos(a) * r, FLOOR - 9 + Math.sin(a) * r * 0.62, 7 - i, KData.elements[el].color, 0.75 - i * 0.13); } });
       R.light(891, FLOOR - 9, 14 + 26 * back, [255, 240, 214], 0.25 + 0.6 * back); }
     if (S.day && S.cam.x < 760) { R.light(120, FLOOR - 120, 190, [150, 176, 240], 0.5 * S.day); R.light(250, FLOOR - 40, 110, [170, 192, 246], 0.45 * S.day); }
+    if (S.mode === 'ending' && S.day) { R.light(60, FLOOR - 150, 260, [255, 206, 150], 0.5 * S.day); R.light(200, FLOOR - 20, 150, [255, 226, 180], 0.3 * S.day); }   // v1.43: the sun comes up on the ending
   }
 
   function draw() {
@@ -483,7 +527,7 @@ const KIntro = (() => {
     }
     // the words, the four sockets, the dark between scenes
     const line = $('inLine'); let cur = null;
-    for (const L of LINES) if (t >= L[0] && t < L[1] + 0.05) cur = L;
+    for (const L of (S.lines || LINES)) if (t >= L[0] && t < L[1] + 0.05) cur = L;
     if (cur !== S.line) { S.line = cur; line.className = 'in-line ' + (cur && cur[3] || '');
       line.innerHTML = !cur ? '' : cur[3] === 'els' ? STRIKES.map(([e]) => `<b data-el="${e}" style="color:${KData.elements[e].css}">${KData.elements[e].name}.</b>`).join(' ') : cur[2]; }
     if (cur) { line.style.opacity = Math.min(span(t, cur[0], cur[0] + 0.45), 1 - span(t, cur[1] - 0.45, cur[1])).toFixed(3);
@@ -508,7 +552,7 @@ const KIntro = (() => {
   // Reduced motion: the words alone, one after another over the dark, then the hall.
   function still(dt) {
     S.t += dt;
-    const lines = LINES.filter(L => L[3] !== 'els'), k = Math.floor((S.t + PRE) / 2.6), line = $('inLine');
+    const lines = (S.lines || LINES).filter(L => L[3] !== 'els'), k = Math.floor((S.t + PRE) / 2.6), line = $('inLine');
     if (k >= lines.length) return finish();
     if (k !== S.line) { S.line = k; line.className = 'in-line ' + (lines[k][3] || ''); line.textContent = lines[k][2]; }
     line.style.opacity = '1'; $('inBlack').style.opacity = '1';
@@ -534,5 +578,5 @@ const KIntro = (() => {
   // for tests and for looking at a moment: run forward to a time without drawing or sound
   function seek(T) { if (!S) return; const q = S.quiet; S.quiet = true; while (S && S.t < T) { S.t += 1 / 30; update(1 / 30); } if (S) { S.quiet = q; draw(); } }
 
-  return { start, frame, press, seek, END, get on() { return !!S; }, get state() { return S; } };
+  return { start, startEnding, frame, press, seek, END, get on() { return !!S; }, get state() { return S; } };
 })();

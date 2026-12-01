@@ -792,7 +792,23 @@ const KData = (() => {
     ember: { name: 'Ember heart', from: 'emberwyrm', trait: 'magmaproof', desc: 'Fire and magma no longer hurt you. You wade through magma.' },
   };
 
-  return { powers, M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
+  // v1.43 (plan step 5): the story in the cave. Each band's diggers' remains speak in order, whichever is found first
+  // (the first band's blame the king, the second's doubt it, the third's know); the King speaks at the second band's
+  // Lodestones before he is met; and the ending is played like the opening. Story only: no instructions, no numbers.
+  const story = {
+    echoes: [
+      ['The king says one more level. He said that last winter.', 'My brother went down the new shaft. The king sent picks after him, not men.', 'Gold, they say. What else would a king want down here?', 'We dug for warmth. Now we dig for him.',
+       'He made diggers of stone so he would never run short of us.', 'The stone ones never sleep. You can hear them under the floor.', 'When the root woke, the king went down to meet it. Greed to the last.', 'Seal the doors. Leave them. Leave him.'],
+      ['The king\'s rooms. Maps of the deep, and not one of them shows gold.', 'He wrote of the cold as if it came from somewhere.', 'His orders: dig towards the warmth that is leaving us. Not towards riches.', 'The lamps in his hall burn on nothing. He called them promises.',
+       'He told us nothing. He thought we would run.', 'Something under us drinks the heat. He knew.', 'He went down alone so that we would not have to.', 'We called him greedy. He let us.'],
+      ['The roots are warm. Warmer than the sun ever was.', 'Every root down here leads to one heart.', 'The winter is not weather. It is hunger.', 'It holds the stone together, and it holds the cold over the world.',
+       'Cut it and the mountain will settle. The sky will not mind.', 'Only the king\'s stone diggers could ever reach it.', 'If one of them wakes, it will know what it was made for.', 'Finish it.'],
+    ],
+    king: ['Digger. I feel you in my stone.', 'They told you I was greedy. Let them.', 'Come down. I will show you what I found.', 'The lamps are mine. Do not mistake them for kindness.', 'Hurry. It is listening.'],
+    ending: [[1.0, 4.4, 'The root is still.'], [5.0, 8.6, 'Under the mountain, the stone goes on holding.'], [9.2, 12.8, 'Above it, the cold went out of the world.'], [13.6, 17.2, 'The snow went back to water.'], [18.2, 22.0, 'And they came home.'], [23.4, 27.2, 'Cast in Stone', 'last stone']],
+  };
+
+  return { story, powers, M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
     world: { w: 3072, h: 1536, chunk: 32 },
     // v2.0, the deep world (DESIGN.md, "The deep world: plan"): one world, three bands stacked under the waking hall,
     // separated by bedrock floors whose only way through is each band's arena. The game since v1.31; the old caves are

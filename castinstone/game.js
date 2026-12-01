@@ -42,7 +42,7 @@ const KGame = (() => {
       this.shake = 0;
       this.players = kept || [this.makePlayer(0)];
       if (kept) for (const p of kept) this.respawn(p);
-      else { this.found = new Set([0]); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; }
+      else { this.found = new Set([0]); this.opened = new Set(); this.defeated = new Set(); this.cores = new Set(); this.checkpoint = 0; this.heard = new Set(); }
       this.makeBoss();
       this.syncGates();
       this.bits = [];   // shards flying to a player
@@ -751,7 +751,7 @@ const KGame = (() => {
       this.applyStats(p);
       return true;
     }
-    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
+    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
       slain: this.enemies.filter(e => e.dead && !e.champion).map(e => [e.id, Math.round(e.backT ?? KData.cave.returnAfter)]) }; }   // the dead and how long until each comes back
     // Easy or hard: whether health comes back by itself (the pause page's switch). One setting for the cave, shared in co-op.
     setRegen(p, on) { this.regen = !!on; }
@@ -769,6 +769,7 @@ const KGame = (() => {
       if (Array.isArray(x.slain)) for (const s of x.slain) { const e = Array.isArray(s) && this.enemies[s[0]]; if (e && e.id === s[0] && !e.champion && Number.isFinite(s[1])) { e.dead = true; e.hp = 0; e.backT = Math.max(0, Math.min(KData.cave.returnAfter * (1 + KData.cave.returnJitter), s[1])); } }
       if (Array.isArray(x.opened)) this.opened = new Set(x.opened.filter(Number.isInteger));
       if (Array.isArray(x.read)) this.read = new Set(x.read.filter(Number.isInteger));
+      this.heard = new Set(Array.isArray(x.heard) ? x.heard.filter(id => Number.isInteger(id) && this.world.echoes && this.world.echoes[id]) : []);
       if (Array.isArray(x.defeated)) this.defeated = new Set(x.defeated.filter(id => KData.bosses[id] || (typeof id === 'string' && id.startsWith('champ:'))));
       for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }
       if (Array.isArray(x.cores)) this.cores = new Set(x.cores.filter(c => typeof c === 'string'));
@@ -1114,6 +1115,18 @@ const KGame = (() => {
     // ---------- Lodestones ----------
     // Touching one: found (first time, experience), checkpoint, and full repair
     // while you stand by it. W (or up) on the ground next to it opens the rest panel.
+    // v1.43: a golem that reaches a digger's remains hears the next of its band's lines (story order, whichever is found)
+    echoesTick() {
+      const E = this.world.echoes; if (!E || !E.length) return;
+      if (!this.heard) this.heard = new Set();
+      for (const e of E) {
+        if (this.heard.has(e.id)) continue;
+        if (!this.players.some(p => !p.dead && Math.abs(p.x - e.x) < 16 && Math.abs(p.y - e.y) < 18)) continue;
+        const k = E.filter(q => q.band === e.band && this.heard.has(q.id)).length, line = KData.story.echoes[e.band][k];
+        this.heard.add(e.id);
+        if (line) { this.events.push({ type: 'toast', kind: 'echo', text: `“${line}”` }); this.sfx('stirs', e.x, e.y, 0.35); this.events.push({ type: 'save' }); }
+      }
+    }
     lodestonesTick() {
       const C = KData.cave;
       // every Lodestone stands on a base of rock that cannot be dug away (checked every 2 s,
@@ -1136,6 +1149,8 @@ const KGame = (() => {
         if (!this.found.has(l.id)) {
           this.found.add(l.id);
           this.events.push({ type: 'found', stone: l });
+          // v1.43: in the second band, before he is met, the King speaks at each Lodestone found there, in order
+          if (this.world.deep && l.band === 1 && !this.defeated.has('hollowking')) { const n = this.world.lodestones.filter(q => q.band === 1 && this.found.has(q.id)).length - 1, K = KData.story.king; if (n >= 0 && n < K.length) this.events.push({ type: 'toast', kind: 'big', text: `${KData.bosses.hollowking.name}: “${K[n]}”` }); }
           this.sfx('stone', l.x, l.y);
           this.gainXp(p, KData.progression.lodestoneXp, 'Lodestone found');
         }
@@ -1195,6 +1210,7 @@ const KGame = (() => {
       if (this.stillT > 0) this.stillT -= DT; else this.bossTick();
       this.tabletsTick();
       this.lodestonesTick();
+      this.echoesTick();
       this.lootTick();
       this.treasureTick();
       for (const d of this.dummies) this.dummyTick(d);

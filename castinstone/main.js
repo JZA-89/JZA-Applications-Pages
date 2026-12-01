@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.42';
+  const VERSION = 'v1.43';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -358,6 +358,13 @@
           tile('drop', got, sealed.length, 'Sealed places', 'Hardstone vaults, magma wells');
       })() : '') +
       tile('star', p.known.length, Object.keys(KData.specials).length, 'Special spells', 'Five circles');
+    // v1.43: the Journal: every line heard from the diggers' remains, by band, in story order; the rest as dots
+    const E = w.echoes || [];
+    $('journalTitle').hidden = $('journal').hidden = !started || !E.length;
+    if (started && E.length) $('journal').innerHTML = [0, 1, 2].map(b => {
+      const lines = KData.story.echoes[b], n = E.filter(e => e.band === b && game.heard && game.heard.has(e.id)).length;
+      return `<div class="jr"><h3>${KData.acts[b].name}</h3>${lines.map((l, k) => k < n ? `<p>“${l}”</p>` : '<p class="unheard">· · ·</p>').join('')}</div>`;
+    }).join('');
     showPanelTab(m === 'help' ? 'book' : home && titleSub ? titleSub : 'game');
     if (m === 'help') showSeg($('viewBook'), 'special');   // v1.08: the spell book key opens on the special spells
     if (home && !titleSub) { buildTitle(); return; }
@@ -634,7 +641,7 @@
 
   // ---------- notices (top centre): experience, levels, finds ----------
   const toasts = [];
-  const TOAST_ICON = { xp: 'star', shard: 'shard', loot: 'rune', stone: 'stone', big: 'crown', died: 'skull' };
+  const TOAST_ICON = { xp: 'star', shard: 'shard', loot: 'rune', stone: 'stone', big: 'crown', died: 'skull', echo: 'skull' };
   function toast(text, kind = '') { toasts.push({ text, kind, t: 0 }); if (toasts.length > 4) toasts.shift(); renderToasts(); }
   function renderToasts() {
     $('toasts').innerHTML = toasts.map(t => `<div class="toast ${t.kind}">${KIcon(TOAST_ICON[t.kind] || 'info')}<span>${t.text}</span></div>`).join('');
@@ -664,7 +671,10 @@
       else if (e.type === 'learn') { const S = KData.specials[e.id]; toast(`${e.how === 'tome' ? 'A tome' : 'Discovered'}: ${S.name} · ${S.seq.map(x => elements[x].name).join(', ')} · ${S.cost} mana`, 'big'); }
     }
     game.events.length = 0;
-    if (endAt > 0 && (endAt -= dt) <= 0 && mode === 'play') setMode('end');   // a moment to watch it fall, then the ending
+    if (endAt > 0 && (endAt -= dt) <= 0 && mode === 'play') {   // a moment to watch it fall, then the ending
+      if (game.world.deep && !KNet.busy && !KIntro.on) { setMode('intro'); KIntro.startEnding({ R, game, me: game.players[ME], reduced: reduced.matches, onDone: () => setMode('end') }); }   // v1.43: the ending, played like the opening
+      else setMode('end');
+    }
     if (xpPending && (xpTimer -= dt) <= 0) { toast(`+${xpPending} experience`, 'xp'); xpPending = 0; }
     if (shardPending && (shardTimer -= dt) <= 0) { toast(`+${shardPending} shard${shardPending === 1 ? '' : 's'} · ${game.players[ME].shards} in all`, 'shard'); shardPending = 0; }
     let changed = false;

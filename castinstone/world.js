@@ -1338,6 +1338,33 @@ const KWorld = (() => {
       }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
       { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
+      // v1.43 (plan step 5): the diggers' remains, eight a band, each where a digger fell: on a chamber's floor, dead ends
+      // first (they reward the curious), never in a chamber that holds a room, a vault or a well, nor near a Lodestone.
+      // Each speaks once, the next of its band's lines (KData.story.echoes). Drawn only (`art` 'remains').
+      this.echoes = [];
+      if (this.deep) {
+        const R6 = makeRng(this.seed ^ 0x3c40e5), deg = new Map(), jset = new Set((this.junctions || []).map(j => j.k));
+        for (const e of edges) for (const k of [e.a, e.b]) deg.set(k, (deg.get(k) || 0) + 1);
+        const nearBarrier = n => (this.barriers || []).some(B => Math.abs(B.x - n.x) < n.rx + 60 && Math.abs(B.y - n.y) < n.ry + 60);
+        for (let b = 0; b < 3; b++) {
+          const list = nodes.map((n, k) => ({ n, k })).filter(({ n, k }) => n.band === b && !n.hub && !n.lair && !n.arrival && !jset.has(k) && !nearBarrier(n) && !this.lodestones.some(l => Math.hypot(l.x - n.x, l.y - n.y) < 110));
+          shuffle(list, R6); list.sort((p, q) => ((deg.get(q.k) || 0) === 1 ? 1 : 0) - ((deg.get(p.k) || 0) === 1 ? 1 : 0));
+          let placed = 0;
+          const all = nodes.map((n, k) => ({ n, k })).filter(({ n }) => n.band === b && !n.hub && !n.lair && !n.arrival);
+          // passes, looser each time, until the band holds eight: as above; then a step less level and closer together;
+          // then any chamber of the band (one with a room, a vault or a well, or near a Lodestone)
+          for (const [pool, tol, gap] of [[list, 2, 140], [list, 4, 100], [all, 5, 80]]) for (const { n } of pool) {
+            if (placed >= 8) break;
+            const x = Math.round(n.x + (R6() - 0.5) * n.rx * 0.6), fy = this.floorBelow(x, Math.round(n.y));
+            if (fy - n.y > n.ry + 6 || this.echoes.some(e => Math.hypot(e.x - x, e.y - fy) < gap) || this.lodestones.some(l => Math.abs(l.x - x) < 40 && Math.abs(l.y - fy) < 40)) continue;
+            let flat = true; for (let xx = x - 6; xx <= x + 6; xx++) if (Math.abs(this.floorBelow(xx, fy - 6) - fy) > tol) flat = false;
+            if (!flat) continue;
+            this.echoes.push({ id: this.echoes.length, x, y: fy, band: b });
+            this.decor.push({ kind: 'art', name: 'remains', x: x - 6, y: fy - 5 });
+            placed++;
+          }
+        }
+      }
       // v1.36 (plan step 1, "every dead end pays"; done last, after everything that digs): in the deep world each dead-end chamber that drew no cache gets one,
       // from a random stream of its own so nothing else in the cave moves. Lodestones, champions and tablets come later
       // and may land in a dead end too; a cache there as well does no harm.
