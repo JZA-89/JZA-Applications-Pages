@@ -288,7 +288,7 @@ const KGame = (() => {
     defeat(id) {
       const before = new Set(this.powersHeld());
       this.defeated.add(id);
-      for (const k of this.powersHeld()) if (!before.has(k)) { const P = KData.powers[k]; this.events.push({ type: 'toast', kind: 'big', text: `${P.name} · ${P.desc}` }); this.events.push({ type: 'power', id: k }); }
+      if (this.world && this.world.deep) for (const k of this.powersHeld()) if (!before.has(k)) { const P = KData.powers[k]; this.events.push({ type: 'toast', kind: 'big', text: `${P.name} · ${P.desc}` }); this.events.push({ type: 'power', id: k }); }
       for (const pl of this.players) this.applyStats(pl);
     }
     // Lasting gifts from the cave: each boss core, each champion beaten and each
@@ -363,8 +363,10 @@ const KGame = (() => {
       }
       this.bits = this.bits.filter(b => !b.done);
       // caches open at a touch
+      const held = this.powersHeld();
       for (const c of w.caches) {
         if (this.opened.has(c.id)) continue;
+        if (c.sealed && !held.includes(c.sealed)) continue;   // v1.38 (review): a sealed cache opens only for its power; diving into a well and out again, or cooling and digging down, no longer takes it
         for (const p of this.players) {
           if (p.dead || Math.abs(p.x - c.x) > 9 || Math.abs(p.y - c.y) > 10) continue;
           this.openCache(p, c);
@@ -723,7 +725,7 @@ const KGame = (() => {
       for (const t of this.tablets) if (Math.abs(wx - t.x) < 5 && wy > t.y - 12 && wy < t.y + 1)
         return this.read.has(t.id) ? ['Rune tablet (read)', 'You have learned what it had to teach.'] : [`Rune tablet · Level ${t.level}`, 'Runes cut into a standing slab. Touch it to learn a special spell.'];
       for (const c of this.world.caches) if (Math.abs(wx - c.x) < 6 && wy > c.y - 7 && wy < c.y + 1) {
-        const how = { buried: 'Buried in the dirt. Dig to it.', rock: 'Sealed inside rock. Only fire that melts rock reaches it.', magma: 'At the bottom of a magma pool. Wade, or cool the magma with water and dig.', flooded: 'At the bottom of a flooded basin. Swim down to it.', shrine: 'On an old shrine, in plain sight.', vault: 'At the bottom of a sunken vault. Swim down to it.', mine: 'At the end of an old mine.', 'flooded mine': 'At the flooded end of an old mine. Swim to it.', grotto: 'In a hidden grotto behind a chamber wall. Look for crystal in the wall.', forge: 'Inside a cold forge, behind its coal.', high: 'High in the ceiling. Fly, climb or build up to it.', camp: 'On a bunk in an old diggers\' camp.', ossuary: 'In a niche of an ossuary, among the bones.', 'flooded stair': 'At the foot of a flooded stair. Swim down to it.', lift: 'On a broken lift, left hanging under its winch.', sealed: 'In a vault sealed with hardstone.', 'magma well': 'At the bottom of a well of magma.' }[c.kind];
+        const how = { buried: 'Buried in the dirt. Dig to it.', rock: 'Sealed inside rock. Only fire that melts rock reaches it.', magma: 'At the bottom of a magma pool. Wade, or cool the magma with water and dig.', flooded: 'At the bottom of a flooded basin. Swim down to it.', shrine: 'On an old shrine, in plain sight.', vault: 'At the bottom of a sunken vault. Swim down to it.', mine: 'At the end of an old mine.', 'flooded mine': 'At the flooded end of an old mine. Swim to it.', grotto: 'In a hidden grotto behind a chamber wall. Look for crystal in the wall.', forge: 'Inside a cold forge, behind its coal.', high: 'High in the ceiling. Fly, climb or build up to it.', camp: 'On a bunk in an old diggers\' camp.', ossuary: 'In a niche of an ossuary, among the bones.', 'flooded stair': 'At the foot of a flooded stair. Swim down to it.', lift: 'On a broken lift, left hanging under its winch.', sealed: 'In a vault sealed with hardstone. It opens for Delver\'s claws.', 'magma well': 'At the bottom of a well of magma. It opens for the Ember heart.' }[c.kind];
         return this.opened.has(c.id) ? ['Relic cache (empty)', 'Already opened.'] : [`Relic cache · Level ${c.level}`, `${how} Touch it to open it.`];
       }
       return null;
@@ -3592,7 +3594,7 @@ const KGame = (() => {
             if (m === M.CRYSTAL) w.broken.push(cx, cy);   // crystal breaks into shards, as it does for a digging spell
             w.set(cx, cy, M.EMPTY); dug++; x0 = Math.min(x0, cx); x1 = Math.max(x1, cx);
             if (this.rand() < 0.12) this.parts.push({ x: cx + 0.5, y: cy, vx: -dir * (20 + this.rand() * 50), vy: -30 - this.rand() * 50, g: 380, mat: M.EARTH, life: 2, owner: a });
-          } else if (SOLID[m]) rock = true;
+          } else if (SOLID[m] && cy >= ct + D.room) rock = true;   // v1.38 (review): rock only in the headroom above the body does not stop a stroke
         }
         if (rock || hard) break;   // something it cannot dig is in the way, or a column of hardstone was dug: no further this stroke
       }

@@ -1275,7 +1275,7 @@ const KWorld = (() => {
       // ground away from tunnels, so no barrier ever stands across a way through (world-shape checks it).
       this.barriers = [];
       if (this.deep) {
-        const R5 = makeRng(this.seed ^ 0x10c4ed), jset = new Set((this.junctions || []).map(j => j.k)), boxes = [];
+        const R5 = makeRng(this.seed ^ 0x10c4ed), jset = new Set((this.junctions || []).map(j => j.k)), boxes = [], wellBoxes = [];
         // solid ground for the whole box: small pockets of air are allowed (they are filled), never liquid, built work or
         // fixed stone, and never as much open space as a tunnel crossing it would make (3% of the box)
         const solidBox = (x0, y0, x1, y1) => { let open = 0; const lim = 0.03 * (x1 - x0 + 1) * (y1 - y0 + 1); for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { if (xx < 8 || yy < 8 || xx >= w - 8 || yy >= h - 8) return false; const q = mat[yy * w + xx]; if (FIXED[q] || q === M.BRICK || q === M.WOOD || q === M.WATER || q === M.MAGMA || q === M.ACID || q === M.OIL) return false; if (!SOLID[q] && ++open > lim) return false; } return true; };
@@ -1310,9 +1310,9 @@ const KWorld = (() => {
             let level = true; for (let xx = x0 - 3; xx <= x1 + 3; xx++) if (Math.abs(this.floorBelow(xx, fy - 10) - fy) > 3) level = false;
             if (!level) continue;
             for (let yy = fy; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const inside = xx > x0 + L - 1 && xx < x1 - L + 1 && yy < fy + D; const i = yy * w + xx; if (inside) { mat[i] = yy < fy + 2 ? M.EMPTY : M.MAGMA; this.life[i] = yy < fy + 2 ? 0 : 255; } else { mat[i] = M.BEDROCK; this.life[i] = 0; } }
-            for (const sx of [x0 - 2, x1 - 1]) for (let xx = sx; xx < sx + 4; xx++) for (let yy = fy - 3; yy < fy; yy++) if (!SOLID[mat[yy * w + xx]]) mat[yy * w + xx] = M.BRICK;   // a low kerb either side of the mouth
+            for (const sx of [x0 - 2, x1 - 1]) for (let xx = sx; xx < sx + 4; xx++) for (let yy = fy - 3; yy < fy; yy++) if (!SOLID[mat[yy * w + xx]]) mat[yy * w + xx] = M.BEDROCK;   // a low kerb either side of the mouth, of the lining's stone (v1.38: brick this small crumbled)
             addCache(px, fy + D, 'magma well', n); this.caches[this.caches.length - 1].sealed = 'ember';
-            boxes.push([x0, fy, x1, y1]);
+            boxes.push([x0, fy, x1, y1]); wellBoxes.push([x0, fy, x1, y1]);
             this.barriers.push({ kind: 'magma', power: 'ember', x: px, y: fy + 4, band: n.band, cache: this.caches.length - 1 });
             return true;
           }
@@ -1332,7 +1332,7 @@ const KWorld = (() => {
         }
         // a creature's home the stone or magma now covers is dropped (only those: one beside a vault, in the open, stays)
         const inBox = (x, y) => boxes.some(B => x >= B[0] - 4 && x <= B[2] + 4 && y >= B[1] - 4 && y <= B[3] + 4), covered = (x, y) => { const q = this.get(Math.round(x), Math.round(y) - 3); return q === M.HARDSTONE || q === M.BEDROCK || q === M.MAGMA; };
-        this.enemyHomes = this.enemyHomes.filter(hm => !(inBox(hm.x, hm.y) && covered(hm.x, hm.y)));
+        this.enemyHomes = this.enemyHomes.filter(hm => !(inBox(hm.x, hm.y) && covered(hm.x, hm.y)) && !wellBoxes.some(B => hm.x >= B[0] - 8 && hm.x <= B[2] + 8 && hm.y >= B[1] - 10 && hm.y <= B[3]));   // v1.38 (review): and none over a well's mouth, where its creature would fall in
       }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
       { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
@@ -1346,7 +1346,7 @@ const KWorld = (() => {
         nodes.forEach((n, k) => {
           if (deg.get(k) !== 1 || n.hub || n.lair || n.arrival) return;
           this.deadEnds.push(k);
-          if (this.caches.some(c => Math.abs(c.x - n.x) < n.rx + 40 && Math.abs(c.y - n.y) < n.ry + 60)) return;
+          if (this.caches.some(c => !c.sealed && Math.abs(c.x - n.x) < n.rx + 40 && Math.abs(c.y - n.y) < n.ry + 60)) return;   // (v1.38: a sealed cache does not pay a dead end until its power)
           const soft = [M.DIRT, M.EARTH, M.MOSS, M.CRYSTAL];
           for (let t = 0; t < 40; t++) {   // dug into the chamber's wall, its floor most often
             const an = t < 20 ? Math.PI * (0.25 + R3() * 0.5) : R3() * Math.PI * 2, pt = wallPoint(n, an, 9 + R3() * 8), x = Math.round(pt.x), y = Math.round(pt.y);

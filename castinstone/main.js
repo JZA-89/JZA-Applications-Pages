@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.37';
+  const VERSION = 'v1.38';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -344,6 +344,7 @@
     const w = game.world, B = game.boons(game.players[ME]), champs = game.enemies.filter(e => e.champion);
     const tile = (icon, n, of, name, note) => `<div class="jt${n >= of ? ' done' : ''}" style="--p:${of ? Math.round(100 * Math.min(1, n / of)) : 0}%">${KIcon(icon)}<b>${n}<small> of ${of}</small></b><span>${name}</span><i>${note}</i></div>`;
     $('journeyTitle').hidden = $('journey').hidden = !started;
+    $('journey').classList.toggle('wide', !!w.deep);   // v1.38: eight tiles in the deep world, four a row
     if (started) $('journey').innerHTML =
       tile('stone', game.found.size, w.lodestones.length, 'Lodestones', 'Rest, travel') +
       tile('rune', game.opened.size, w.caches.length, 'Relic caches', 'Runestones, tomes') +
@@ -828,7 +829,7 @@
       const GL = { hardstone: ['#####', '#...#', '#...#', '#...#', '#####'], magma: ['..#..', '.###.', '#####', '#####', '.###.'] };
       for (const B of w.barriers) {
         if (!w.explored[(B.y >> 5) * w.cw + (B.x >> 5)] || game.opened.has(B.cache)) continue;
-        const on = held.has(B.power), c = B.kind === 'magma' ? (on ? pk(255, 140, 60) : pk(150, 84, 50)) : (on ? pk(236, 170, 120) : pk(130, 96, 80));
+        const on = held.has(B.power), c = B.kind === 'magma' ? (on ? pk(255, 140, 60) : pk(150, 84, 50)) : (on ? pk(236, 170, 120) : pk(176, 168, 160));   // (v1.38: the dim mark was the colour of hardstone itself)
         if (small) { dot(B.x, B.y, c, true); continue; }
         const X = Math.floor((B.x - x0) / s), Y = Math.floor((B.y - y0) / s), G = GL[B.kind];
         for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = G[j][i], fill = on && B.kind === 'hardstone' && ch === '.'; if (ch !== '#' && !fill) continue; const xx = X - 2 + i, yy = Y - 2 + j; if (xx >= 0 && yy >= 0 && xx < W && yy < H) buf[yy * W + xx] = c; }

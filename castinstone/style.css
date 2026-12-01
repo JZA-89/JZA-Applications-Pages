@@ -778,6 +778,8 @@ body[data-device="touch"][data-mode="play"] .saved-mark { top: calc(var(--vy, 0p
 
 /* ---------- v1.19: the Journey page: what the cave holds, large; the golem's look, a small row ---------- */
 #viewGame .journey { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#viewGame .journey.wide { grid-template-columns: repeat(4, 1fr); }   /* v1.38: the deep world's eight tiles, four a row */
+@media (max-width: 1180px) { #viewGame .journey.wide .jt { padding: 12px 12px 16px; column-gap: 10px; } #viewGame .journey.wide .jt svg { width: 28px; height: 28px; } #viewGame .journey.wide .jt b { font-size: 26px; } #viewGame .journey.wide .jt span { font-size: 13px; } }
 #viewGame .jt { position: relative; justify-items: start; text-align: left; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 3px; padding: 16px 18px 20px; overflow: hidden; }
 #viewGame .jt svg { grid-row: 1 / 4; align-self: center; width: 38px; height: 38px; }
 #viewGame .jt b { font-size: 34px; } #viewGame .jt b small { font-size: 13px; }
@@ -789,4 +791,5 @@ body[data-device="touch"][data-mode="play"] .saved-mark { top: calc(var(--vy, 0p
 #viewGame .golem { grid-template-columns: auto 1fr; grid-template-rows: auto; align-items: center; justify-items: start; gap: 10px; padding: 8px 12px; min-height: 48px; }
 #viewGame .golem span { font-size: 13px; }
 @media (max-width: 760px) { #viewGame .journey { grid-template-columns: repeat(2, 1fr); gap: 8px; } #viewGame .jt { padding: 12px 12px 16px; column-gap: 10px; } #viewGame .jt svg { width: 28px; height: 28px; } #viewGame .jt b { font-size: 26px; }
+@media (max-width: 760px) { #viewGame .journey.wide { grid-template-columns: repeat(2, 1fr); } }   /* v1.38: two a row on a phone, as before */
   #viewGame .golems { grid-template-columns: repeat(2, 1fr); } #viewGame .golem canvas { width: auto !important; height: auto !important; grid-row: auto; } }
