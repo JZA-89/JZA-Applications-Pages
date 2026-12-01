@@ -1438,6 +1438,7 @@ const KWorld = (() => {
       for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
       // v1.45 (review): no creature lives in the Heartroot's chamber but the heart itself
       for (const L of this.lairs || []) if (L.chamber) { const C = L.chamber; this.enemyHomes = this.enemyHomes.filter(hm => !(hm.x > C.x0 - 8 && hm.x < C.x1 + 8 && hm.y > C.top - 8 && hm.y < C.floor + 4)); }
+      if (this.deep) this.buildChampionLairs();   // v1.47 (plan step 6)
       if (this.deep) this.layBedrock();   // v2.0: last, so nothing made after it can cut through
       if (this.hallPiers) { this.decor.push(...this.hallPiers); delete this.hallPiers; }
       this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
@@ -1735,6 +1736,136 @@ const KWorld = (() => {
       const deco = this._hallDecor = this._hallDecor || [];
       for (let k = 0; k < 7; k++) deco.push({ kind: 'vine', x: Math.round(x0 + 30 + k * (half * 2 - 60) / 6), y0: top + 4, y1: floor - 2, seed: s + k * 31, w: 5 + (k % 3) * 2 });
       return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'heartroot', chamber: { x0, x1, floor, top, tiers }, nodes };
+    }
+
+    // v1.47 (plan step 6): the champions are chosen when the cave is made (the game chose them, by the same rule: three a
+    // band, one in each of its regions where it can, 450 apart, 300 from the arena and 150 from any Lodestone, in the
+    // band's lower half), so each can be given a lair: its chamber, with one thing in it that turns the fight.
+    chooseChampions() {
+      const H = this.enemyHomes, picked = [], out = [], taken = new Set();
+      for (let band = 0; band < 3; band++) {
+        const L = this.lairs[band];
+        KData.acts[band].order.forEach((kind, local) => {
+          const biome = band * 3 + local, room = new Map(), fits = k => { if (!room.has(k)) room.set(k, this.lairRoomOK(H[k], band)); return room.get(k); };
+          const ok0 = k => !taken.has(k) && this.bandAt(H[k].y) === band && Math.hypot(L.x - H[k].x, L.y - H[k].y) > 300 && this.lodestones.every(l => Math.hypot(l.x - H[k].x, l.y - H[k].y) > 150) && !picked.some(o => Math.hypot(H[o].x - H[k].x, H[o].y - H[k].y) < 450);
+          const ok = k => ok0(k) && fits(k);   // (v1.47: and where its lair fits; if nowhere does, as before without one)
+          const ground = k => { const t = H[k].kind || 'crawler'; return t === 'crawler' || t === 'warden'; };
+          const rank = (a, b) => H[b].level - H[a].level || a - b, all = H.map((h, k) => k), deep = k => H[k].level >= 8 * band + 5;
+          let i = all.filter(k => H[k].biome === biome && deep(k) && ok(k) && ground(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => H[k].biome === biome && deep(k) && ok(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => deep(k) && ok(k) && ground(k)).sort((a, b) => (H[a].biome % 3 === local ? 0 : 1) - (H[b].biome % 3 === local ? 0 : 1) || rank(a, b))[0];
+          if (i == null) i = all.filter(k => ok(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => H[k].biome === biome && deep(k) && ok0(k) && ground(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => ok0(k)).sort(rank)[0];
+          if (i == null) i = all.filter(k => !taken.has(k) && this.bandAt(H[k].y) === band).sort(rank)[0];
+          if (i != null) { picked.push(i); taken.add(i); out.push({ i, kind, band, room: fits(i) }); }
+        });
+      }
+      return out;
+    }
+    // Each lair is a room carved round the champion's home (about 190 across and 66 high, an arch over a level floor), at a
+    // home chosen where such a room fits clear of every lock, cache, the diggers' remains, a Lodestone's hall, an arena and
+    // the bedrock; then the one thing in it. What each does is in game.lairTick.
+    lairRoomOK(hm, b) {
+      const { w, mat } = this, D = KData.deep, hx = Math.round(hm.x), fy = this.floorBelow(hx, Math.round(hm.y) - 6), x0 = hx - 104, x1 = hx + 104, y0 = fy - 78, y1 = fy + 46;
+      if (x0 < 40 || x1 > w - 40 || y0 < this.bandTop(b) + 30 || y1 > this.bandTop(b) + D.band - D.floor - 30 || fy - hm.y > 60) return false;
+      if (this.hall && x1 > this.hall.x0 - 60 && x0 < this.hall.x1 + 60 && y0 < this.hall.floor + 120) return false;
+      for (const L of this.lairs) { if (Math.abs(L.x - hx) < L.rx * 1.3 + 140 && fy > L.y - (L.chamber ? 420 : L.ry * 2.4) - 60 && y0 < L.y + L.ry * 2 + 40) return false; }
+      if ((this.barriers || []).some(q => q.x > x0 - 30 && q.x < x1 + 30 && q.y > y0 - 30 && q.y < y1 + 30)) return false;   // (caches and remains in it are set down on its floor)
+      if ([...this.caches, ...(this.echoes || [])].some(q => q.x > x0 - 8 && q.x < x1 + 8 && q.y > fy + 2 && q.y < y1 + 10)) return false;   // (but nothing under its floor, where its pit or pool is dug)
+      if (this.lodestones.some(l => Math.abs(l.x - hx) < 104 + 110 && l.y > y0 - 90 && l.y < y1 + 60)) return false;
+      for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) if (FIXED[mat[y * w + x]] || mat[y * w + x] === M.BRICK) return false;
+      return true;
+    }
+    buildChampionLairs() {
+      const { w, mat } = this, R = makeRng(this.seed ^ 0x1a1125);
+      this.champions = this.chooseChampions(); this.champLairs = [];
+      const at = (x, y) => mat[y * w + x];
+      const put = (x, y, m) => { const i = y * w + x; mat[i] = m; this.life[i] = 0; return i; };
+      const fill = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!FIXED[at(x, y)]) put(x, y, M.DIRT); };   // ground made sound under a feature
+      const air = (x0, y0, x1, y1) => { let solid = 0; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const q = at(x, y); if (FIXED[q]) return false; if (SOLID[q]) solid++; } return solid <= 0.06 * (x1 - x0 + 1) * (y1 - y0 + 1); };
+      for (const c of this.champions) {
+        const hm = this.enemyHomes[c.i], hx = Math.round(hm.x);
+        if (!c.room) { this.champLairs.push({ kind: c.kind, band: c.band, i: c.i, x: hx, y: Math.round(hm.y), lx: hx, rx: hx, ok: false }); continue; }
+        const fy = this.floorBelow(hx, Math.round(hm.y) - 6);
+        // the room: an arch 98 either side and 66 high over a level floor 8 deep
+        for (let y = fy - 70; y < fy; y++) for (let x = hx - 100; x <= hx + 100; x++) { const ex = (x - hx) / 98, ey = (y - (fy - 4)) / 66; if (ex * ex + ey * ey < 1 && !FIXED[at(x, y)]) put(x, y, M.EMPTY); }
+        for (let y = fy; y < fy + 8; y++) for (let x = hx - 96; x <= hx + 96; x++) if (!SOLID[at(x, y)] && !FIXED[at(x, y)]) put(x, y, M.DIRT);
+        for (let y = fy - 84; y <= fy + 50; y++) for (let x = hx - 116; x <= hx + 116; x++) if (STATE[at(x, y)] === ST.liquid) put(x, y, M.ROCK);   // (a pool beside it would pour in: it is stone now)
+        hm.y = fy;
+        // caches and the diggers' remains the room took the ground from are set down on its floor
+        const inRoom = q => Math.abs(q.x - hx) < 100 && q.y > fy - 72 && q.y <= fy + 2;
+        for (const q of this.caches) if (inRoom(q) && !q.sealed) q.y = this.floorBelow(q.x, q.y - 4 < fy - 70 ? fy - 70 : Math.min(q.y, fy) - 2);
+        for (const e of this.echoes || []) if (inRoom(e)) { const d = this.decor.find(o => o.name === 'remains' && o.x === e.x - 6 && o.y === e.y - 5); e.y = this.floorBelow(e.x, Math.min(e.y, fy) - 2); if (d) d.y = e.y - 5; }
+        const lx = hx - 90, rx = hx + 90;
+        const L = { kind: c.kind, band: c.band, i: c.i, x: hx, y: fy, lx, rx };
+        const spots = (n, gap) => { const out = []; for (let k = 0; k < n; k++) out.push(Math.round(hx + (k - (n - 1) / 2) * gap)); return out.filter(x => x > lx + 10 && x < rx - 10); };
+        if (c.kind === 'warden') {   // a quarry: slabs of rock held up on wooden props; burn a prop and the slab comes down
+          L.slabs = [];
+          for (const sx of [hx - 46, hx + 46, hx - 70, hx + 70, hx - 30, hx + 30]) {
+            if (L.slabs.length >= 2) break;
+            const x0 = sx - 12, x1 = sx + 12; if (x0 < lx + 2 || x1 > rx - 2 || L.slabs.some(S => x0 < S.x1 + 8 && x1 > S.x0 - 8) || !air(x0 - 2, fy - 46, x1 + 2, fy - 1)) continue;
+            const S = { x0, x1, y0: fy - 40, y1: fy - 36, props: [] };
+            for (let y = fy - 40; y <= fy - 36; y++) for (let x = x0; x <= x1; x++) put(x, y, M.ROCK);
+            for (const px of [x0 + 1, x1 - 3]) for (let y = fy - 35; y < fy; y++) for (let x = px; x < px + 3; x++) S.props.push(put(x, y, M.WOOD));
+            L.slabs.push(S);
+          }
+          L.ok = L.slabs.length > 0;
+        } else if (c.kind === 'moth') {   // a gallery of old lamps: she hides among them; douse them to find her
+          L.lamps = [];
+          for (const x of spots(5, Math.max(24, Math.min(46, (rx - lx - 30) / 4)))) {
+            let y = fy - 12; while (y > fy - 110 && !SOLID[at(x, y)]) y--;
+            if (y <= fy - 110 || FIXED[at(x, y)] || y > fy - 30) continue;
+            for (let k = -1; k <= 1; k++) if (SOLID[at(x + k, y)] && !FIXED[at(x + k, y)]) put(x + k, y, M.WOOD);
+            const d = { kind: 'lamp', x, y: y + 10, hold: [x, y], lit: 1, lairLamp: true }; this.decor.push(d); L.lamps.push(d);
+          }
+          L.ok = L.lamps.length >= 3;
+        } else if (c.kind === 'delver') {   // a pit of loose earth in a ring of hardstone: water turns it to mud, and she cannot swim mud
+          const x0 = hx - 28, x1 = hx + 28, D = 20;
+          { for (let y = fy; y <= fy + D + 4; y++) for (let x = x0 - 4; x <= x1 + 4; x++) if (!FIXED[at(x, y)]) put(x, y, x >= x0 && x <= x1 && y < fy + D ? M.EARTH : M.HARDSTONE);
+            L.pit = { x0, x1, y0: fy, y1: fy + D }; hm.y = fy + 12; L.ok = true;
+          }
+        } else if (c.kind === 'shade') {   // a hall of crystal: it steps out of reflections; break them and it has fewer places to come from
+          L.mirrors = [];
+          for (const x of spots(6, Math.max(22, Math.min(40, (rx - lx - 24) / 5)))) {
+            if (Math.abs(x - hx) < 12 || !air(x - 4, fy - 12, x + 4, fy - 1)) continue;
+            const cells = []; for (let y = fy - 10; y < fy; y++) { const hw = Math.round(1 + (y - (fy - 10)) * 0.35); for (let xx = x - hw; xx <= x + hw; xx++) if (at(xx, y) === M.EMPTY) cells.push(put(xx, y, M.CRYSTAL)); }
+            L.mirrors.push({ x, y: fy - 5, cells });
+          }
+          L.ok = L.mirrors.length >= 3;
+        } else if (c.kind === 'urchin') {   // a flooded gallery: lightning into the water finds it wherever it is
+          const x0 = hx - 36, x1 = hx + 36, D = 18;
+          { for (let y = fy; y <= fy + D + 3; y++) for (let x = x0 - 3; x <= x1 + 3; x++) if (!FIXED[at(x, y)]) put(x, y, x >= x0 && x <= x1 && y < fy + D ? M.WATER : M.ROCK);
+            L.pool = { x0, x1, y0: fy, y1: fy + D }; hm.y = fy + 14; L.ok = true;
+          }
+        } else if (c.kind === 'wraith') {   // an ash furnace: light its coal and it can no longer hide in the walls
+          const x0 = hx - 26, x1 = hx + 26;
+          { fill(x0, fy, x1, fy + 8);
+            L.bed = []; for (let y = fy; y < fy + 6; y++) for (let x = x0; x <= x1; x++) L.bed.push(put(x, y, M.COAL));
+            for (const [a, b] of [[x0 - 5, x0 - 1], [x1 + 1, x1 + 5]]) for (let y = fy - 4; y < fy; y++) for (let x = a; x <= b; x++) put(x, y, M.BRICK);
+            this.decor.push({ kind: 'art', name: 'furnace', x: hx - 8, y: fy - 22 });
+            L.ok = true;
+          }
+        } else if (c.kind === 'boar') {   // a drop spanned by a wooden bridge: burn it under the Tusk as it charges
+          const x0 = hx - 30, x1 = hx + 30, D = 30;
+          { for (let y = fy; y <= fy + D + 6; y++) for (let x = x0 - 3; x <= x1 + 3; x++) if (!FIXED[at(x, y)]) put(x, y, y < fy + 4 ? M.WOOD : x >= x0 && x <= x1 && y < fy + D + 4 ? M.EMPTY : M.ROCK);
+            L.drop = { x0, x1, y0: fy + 4, y1: fy + D + 4 }; L.ok = true;
+          }
+        } else if (c.kind === 'lasher') {   // a thicket that grows back: burn it back to reach the Strangler
+          L.thicket = [];
+          for (const x of [hx - 18, hx + 18, hx - 34, hx + 34, hx - 50, hx + 50]) {
+            if (x < lx + 6 || x > rx - 6) continue;
+            const tall = 24 + Math.floor(R() * 12); if (!air(x - 2, fy - tall, x + 3, fy - 1)) continue;
+            for (let y = fy - tall; y < fy; y++) { const sw = Math.round(Math.sin(y * 0.4 + x) * 1.2); for (let xx = x - 1 + sw; xx <= x + 2 + sw; xx++) if (at(xx, y) === M.EMPTY) L.thicket.push(put(xx, y, M.WOOD)); }
+          }
+          L.ok = L.thicket.length > 150;
+        } else if (c.kind === 'mender') {   // a garden of glowing beds: the Gardener heals from them; flood or burn them
+          L.beds = [];
+          for (const x of spots(3, 40)) { fill(x - 9, fy, x + 9, fy + 6); const cells = []; for (let y = fy; y < fy + 4; y++) for (let xx = x - 9; xx <= x + 9; xx++) cells.push(put(xx, y, M.MOSS)); L.beds.push({ x, y: fy, cells }); }
+          L.ok = L.beds.length >= 2;
+        }
+        this.champLairs.push(L);
+      }
     }
 
     // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------

@@ -1122,7 +1122,7 @@ const KRender = (() => {
       const ox = Math.round(e.x - this.cam.x) - ((W * S) >> 1), oy = Math.round(e.y - this.cam.y) - H * S - lift;
       const warn = (e.state === 'windup' || e.state === 'throw' || e.charging || (e.boss && e.state !== 'hover' && e.state !== 'idle')) ? 0.5 + 0.5 * Math.sin((e.t || time) * 40) : 0;
       const muddy = e.slowT > 0 || e.inMud;
-      const a = e.ghost || e.state === 'fade' ? 0.45 : e.kind === 'wraith' ? 0.8 : 1; // a delver inside the ground shows faintly
+      const a = e.veiled ? 0.3 : e.ghost || e.state === 'fade' ? 0.45 : e.kind === 'wraith' ? 0.8 : 1; // a delver inside the ground shows faintly
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const ch = rows[y][x];
         if (ch === '.') continue;

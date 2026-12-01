@@ -145,6 +145,7 @@ const KGame = (() => {
     // v2.0, the deep world: three champions in each band, one in each of its regions where it can, 450 apart and 300
     // from the band's arena, the highest-level home first. Each holds a seal on that band's boss.
     deepChampionHomes() {
+      if (this.world.champions) return new Map(this.world.champions.map(c => [c.i, c.kind]));   // v1.47: chosen when the cave was made
       const H = this.world.enemyHomes, w = this.world, picked = [], out = new Map();
       for (let band = 0; band < 3; band++) {
         const L = w.lairs[band];
@@ -182,6 +183,7 @@ const KGame = (() => {
         if (!c) continue;
         const E = KData.enemies[kind];
         const band = this.world.deep ? this.world.bandAt(c.home.y) : 0; c.champion = KData.acts[this.world.deep ? band : this.act].champions[kind]; c.elite = false; c.band = band;
+        const lair = (this.world.champLairs || []).find(L => L.i === i); if (lair && lair.ok) c.lair = lair;   // v1.47: its lair
         c.w = Math.round(E.w * CH.size); c.h = Math.round(E.h * CH.size);
         if (kind === 'warden') {
           // it needs room to stand
@@ -2290,6 +2292,7 @@ const KGame = (() => {
       }
       this._aff = 1;
       amount = this.damage(src || null, a, amount, spell);
+      if (a.champion && a.lair) amount *= this.lairMul(a);   // v1.47: what its lair does for it, or against it
       if (a.kind === 'boss' && a.lair && (a.lair.hall || a.lair.chamber)) { const hm = a.lair.hall ? this.hallMul(a) : this.chamberMul(a); if (!hm) { if (this.time - (a.markAt ?? -9) > 0.8) { a.markAt = this.time; this.fx.push({ kind: 'num', x: a.x, y: a.y - a.h / 2 - 4, val: 0, t: 0, T: 0.8, color: [150, 150, 170] }); } return; } amount *= hm; }   // v1.39: the lamps shield him
       // an aimed shot that lands on a creature's weak spot does half as much again
       const at = this._at; this._at = null; this._spot = false;
@@ -2446,6 +2449,7 @@ const KGame = (() => {
       if (!e.state || e.state === 'patrol') e.state = aware ? 'chase' : 'idle';
       if (e.slowT > 0) e.slowT -= DT;
       const slow = (e.inMud || e.slowT > 0) ? 0.35 : 1;
+      if (e.champion && e.lair) this.lairTick(e, p);
       if (e.champion && this.championTick(e, p, aware, set, w)) return this.hazardGuard(e, g0);
       this['tick_' + e.kind](e, E, p, aware, see, set, slow, w);
       if (see) this.packAlarm(e, p);
@@ -3187,6 +3191,79 @@ const KGame = (() => {
     // ---------- the three seal-holders' own attacks ----------
     // Each champion fights as its kind does, and every few seconds stops for an attack only it has. All
     // three show what is coming before it lands. Returns true while one is under way.
+    // v1.47 (plan step 6): the champions' lairs (world.buildChampionLairs). Each has one thing that turns the fight:
+    //   Slate Colossus: slabs on wooden props; a prop burnt through brings its slab down, and the slab crushes what is under it
+    //   Lantern Queen: lamps; near a lit one she is veiled (a third of the damage); water puts a lamp out for good
+    //   Deepjaw: a pit of loose earth; where water has made it mud she cannot swim, and she is thrown up, open, for 3 s
+    //   The Mirror: crystals; it steps out of the one nearest you, and while any stands it takes half; with none, half again
+    //   Thousand Spines: a pool; while the water round it is charged, it takes 12% of its health a second
+    //   Pale Regent: a furnace bed of coal; unlit it hides in the walls (half the damage); lit, it cannot pass rock and takes more
+    //   The Tusk: a bridge over a drop; falling in hurts it (a quarter of its health) and leaves it open for 3 s
+    //   The Strangler: a thicket that grows back (up to 40 cells a second); while half of it stands, a third of the damage
+    //   The Gardener: beds of glowing lichen; within reach of a live one it heals 1.2% a second; flooded or burnt, a bed dies
+    lairMul(e) {
+      const L = e.lair;
+      if (e.kind === 'moth') return e.veiled ? 0.3 : 1;
+      if (e.kind === 'shade') return (e.mirrors || L.mirrors).length ? 0.5 : 1.5;
+      if (e.kind === 'wraith') return e.lit ? 1.3 : 0.5;
+      if (e.kind === 'lasher') return (e.thick ?? 1) >= 0.5 ? 0.35 : 1;
+      if (e.kind === 'delver') return e.mudT > 0 ? 1.5 : 1;
+      return 1;
+    }
+    lairTick(e, p) {
+      const L = e.lair, w = this.world, frac = (cells, m) => { let n = 0; for (const i of cells) if (w.mat[i] === m) n++; return cells.length ? n / cells.length : 0; };
+      if (e.kind === 'warden') {
+        for (const S of L.slabs) {
+          if (S.down) continue;
+          if (frac(S.props, M.WOOD) > 0.4) continue;
+          S.down = true; let fell = 0; w.building = true; for (let y = S.y0; y <= S.y1; y++) for (let x = S.x0; x <= S.x1; x++) if (w.get(x, y) === M.ROCK) { w.set(x, y, M.EARTH); fell++; } w.building = false;
+          if (!fell) continue;   // (it came down before this world was built again)
+          this.burst((S.x0 + S.x1) / 2, S.y1, 24, [[150, 143, 138], [200, 190, 180]], 120); this.sfx('crumble', (S.x0 + S.x1) / 2, S.y1, 1.3); this.shake = Math.max(this.shake, 6);
+          const under = a => a.x > S.x0 - 6 && a.x < S.x1 + 6 && a.y > S.y1 && a.y - a.h < S.y1 + 50;
+          if (!e.dead && under(e)) { this.hurt(e, e.maxHp * 0.2, 0, -60, 'crush', e.lastHitBy || null, 'earth+earth'); e.sig = null; e.open = 2.5; }
+          for (const q of this.players) if (!q.dead && under(q)) this.hurt(q, 20, 0, 0, 'crush');
+        }
+      } else if (e.kind === 'moth') {
+        let near = null, best = 1e9;
+        for (const d of L.lamps) {
+          if (!(d.lit > 0)) continue;
+          let wet = false; for (let y = d.y - 3; y <= d.y + 3 && !wet; y++) for (let x = d.x - 3; x <= d.x + 3; x++) { const m = w.get(x, y); if (m === M.WATER || m === M.STEAM) { wet = true; break; } }
+          if (wet || w.get(d.hold[0], d.hold[1]) !== M.WOOD) { d.lit = 0; this.burst(d.x, d.y, 10, [[220, 225, 235], [170, 180, 200]], 50); this.sfx('splash', d.x, d.y, 0.6); continue; }
+          const dd = Math.hypot(d.x - e.x, d.y - (e.y - e.h / 2)); if (dd < best) { best = dd; near = d; }
+        }
+        e.veiled = !!near && best < 34;
+        if (near && (e.lampT = (e.lampT || 0) - DT) <= 0) { e.lampT = 4; const q = p || e; let to = near, tb = 1e9; for (const d of L.lamps) if (d.lit > 0) { const dd = Math.hypot(d.x - q.x, d.y - q.y); if (dd < tb) { tb = dd; to = d; } } e.home = { ...e.home, x: to.x, y: to.y + 14 }; }
+      } else if (e.kind === 'delver') {
+        if (e.mudT > 0) e.mudT -= DT;
+        const P = L.pit; if (!P || e.mudT > 0 || e.x < P.x0 - 4 || e.x > P.x1 + 4 || e.y < P.y0 - 4) return;
+        let mud = 0, all = 0; for (let y = Math.round(e.y - e.h); y < e.y; y++) for (let x = Math.round(e.x - e.w / 2); x < e.x + e.w / 2; x++) { all++; if (w.get(x, y) === M.MUD) mud++; }
+        if (all && mud > all * 0.25) { e.mudT = 3; e.ghost = false; e.sig = null; e.open = 3; e.vy = -90; this.burst(e.x, e.y - e.h / 2, 14, [[110, 90, 80], [150, 120, 100]], 90); this.sfx('splash', e.x, e.y, 0.8); }
+      } else if (e.kind === 'shade') {
+        e.mirrors = L.mirrors.filter(m => frac(m.cells, M.CRYSTAL) >= 0.4);
+      } else if (e.kind === 'urchin') {
+        if (!e.inWater) return;
+        if (w.sample(e.x - e.w / 2, e.y - e.h, e.x + e.w / 2, e.y, counts)) { this.hurt(e, e.maxHp * 0.12 * DT, 0, 0, 'shock', e.lastHitBy || null, 'lightning+water'); if (this.rand() < 0.3) this.burst(e.x, e.y - e.h / 2, 2, [[255, 246, 170], [200, 220, 255]], 70); }
+      } else if (e.kind === 'wraith') {
+        let hot = 0; for (const i of L.bed) { const m = w.mat[i]; if (m === M.EMBER || m === M.FIRE) hot++; }
+        e.lit = hot >= L.bed.length * 0.15; e.noclip = !e.lit;
+      } else if (e.kind === 'boar') {
+        const D = L.drop; if (!D) return;
+        if (e.y < D.y0) e.fell = false;
+        else if (!e.fell && e.y > D.y0 + 10 && e.x > D.x0 - 2 && e.x < D.x1 + 2) { e.fell = true; this.hurt(e, e.maxHp * 0.25, 0, 0, 'crush', e.lastHitBy || null, 'earth+earth'); e.sig = null; e.open = 3; this.sfx('crumble', e.x, e.y, 1.1); this.shake = Math.max(this.shake, 5); }
+      } else if (e.kind === 'lasher') {
+        e.thick = frac(L.thicket, M.WOOD);
+        if ((e.growT = (e.growT || 0) - DT) <= 0) { e.growT = 0.25; let n = 0;
+          for (let k = 0; k < 60 && n < 10; k++) { const i = L.thicket[(this.rand() * L.thicket.length) | 0]; if (w.mat[i] !== M.EMPTY) continue; const x = i % w.w, y = (i / w.w) | 0;
+            if (this.actors.some(a => !a.dead && Math.abs(x + 0.5 - a.x) < a.w / 2 + 1 && y >= a.y - a.h - 1 && y <= a.y)) continue; w.set(x, y, M.WOOD); n++; } }
+      } else if (e.kind === 'mender') {
+        let live = false;
+        for (const b of L.beds) { if (b.dead) continue;
+          let wet = 0; for (let x = b.x - 9; x <= b.x + 9; x++) { const m = w.get(x, b.y - 1); if (m === M.WATER) wet++; }
+          if (frac(b.cells, M.MOSS) < 0.4 || wet > 7) { b.dead = true; this.burst(b.x, b.y - 2, 12, [[90, 120, 100], [60, 70, 66]], 50); continue; }
+          if (Math.hypot(b.x - e.x, b.y - e.y) < 90) live = true; }
+        if (live && !e.dead && e.hp < e.maxHp) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.012 * DT); if (this.rand() < 0.15) this.burst(e.x, e.y - e.h / 2, 1, [[130, 240, 150]], 30); }
+      }
+    }
     championTick(e, p, aware, set, w) {
       const S = KData.champions.sig[e.kind];
       if (!S) return false;
@@ -3279,7 +3356,8 @@ const KGame = (() => {
       }
       if (e.kind === 'shade') {
         // Reflections: a shimmer beside you, it is there, it slashes; and again from the other side
-        if (g.t < g.next) { if (g.to && this.rand() < 0.6) this.burst(g.to.x, g.to.y - 6, 1, [[190, 150, 255], [120, 90, 200]], 40); if (!g.to) { const q = p || e, side = g.left % 2 ? 1 : -1; g.to = w.standSpot(q.x + side * 15, q.y - 4, e.h + 2) || w.standSpot(q.x - side * 15, q.y - 4, e.h + 2) || { x: e.x, y: e.y }; e.state = 'fade'; } return true; }
+        if (g.t < g.next) { if (g.to && this.rand() < 0.6) this.burst(g.to.x, g.to.y - 6, 1, [[190, 150, 255], [120, 90, 200]], 40); if (!g.to && e.lair && e.mirrors && e.mirrors.length) { const q = p || e; let m = e.mirrors[0]; for (const o of e.mirrors) if (Math.hypot(o.x - q.x, o.y - q.y) < Math.hypot(m.x - q.x, m.y - q.y)) m = o; g.to = w.standSpot(m.x + (q.x > m.x ? 8 : -8), m.y - 2, e.h + 2) || { x: m.x, y: m.y + 5 }; }   // v1.47: out of a crystal in its hall
+          if (!g.to) { const q = p || e, side = g.left % 2 ? 1 : -1; g.to = w.standSpot(q.x + side * 15, q.y - 4, e.h + 2) || w.standSpot(q.x - side * 15, q.y - 4, e.h + 2) || { x: e.x, y: e.y }; e.state = 'fade'; } return true; }
         e.x = g.to.x; e.y = g.to.y; e.vx = e.vy = 0; e.state = 'windup'; g.to = null;
         for (const q of this.players) if (!q.dead && Math.abs(q.x - e.x) < 20 && Math.abs(q.y - e.y) < 18) this.hurt(q, S.power, Math.sign(q.x - e.x || 1) * 150, -70, 'bite', e, null);
         this.sfx('whoosh', e.x, e.y, 0.7);
