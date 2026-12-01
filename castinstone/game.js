@@ -996,6 +996,39 @@ const KGame = (() => {
           break;
         }
       }
+      // v1.42 (plan step 4): the drowned forge. Below bellowsAt the forge roars: the stone the lake was cooled to melts back,
+      // a little at a time, and the furnace mouths spit at you; below overflowAt the lake rises a row at a time.
+      if (L.forge && b.engaged) {
+        const F = B.forge, x0 = Math.floor(L.x - L.rx * 1.2), x1 = Math.ceil(L.x + L.rx * 1.2), y1 = Math.floor(L.y + L.ry * 1.7);
+        if (b.hp < b.maxHp * F.bellowsAt) {
+          if (!b.bellows) { b.bellows = true; this.events.push({ type: 'toast', kind: 'big', text: 'The forge roars' }); this.sfx('bigboom', b.x, b.y, 1.1); }
+          b.meltT = (b.meltT || 0) + DT;
+          if (b.meltT >= F.meltEvery) {
+            b.meltT = 0; let melted = 0;
+            // the lake's top rows, from a place along it chosen afresh each time, so the melting moves about
+            const span = x1 - x0 + 1, start = (this.rand() * span) | 0, rows = 18 + (b.riseN || 0);
+            for (let k = 0; k < span && melted < F.meltCells; k++) { const x = x0 + (start + k) % span; for (let y = L.surface - 3 - (b.riseN || 0); y < L.surface + rows && melted < F.meltCells; y++) {
+              if (w.get(x, y) === M.DIRT && (w.get(x, y + 1) === M.MAGMA || w.get(x - 1, y) === M.MAGMA || w.get(x + 1, y) === M.MAGMA)) { w.set(x, y, M.MAGMA); w.life[y * w.w + x] = 255; melted++; }
+            } }
+          }
+          b.furnT = (b.furnT || 0) + DT;
+          if (b.furnT >= F.furnaceEvery && L.forge.mouths.length) {
+            b.furnT = 0;
+            const mo = L.forge.mouths[(b.furnN = (b.furnN || 0) + 1) % L.forge.mouths.length], lob = this.lobAt(mo.x, mo.y, p.x + (this.rand() - 0.5) * 20, p.y - 6, 240, 380);
+            this.projectiles.push({ kind: 'blob', sp: { power: B.globPower, count: B.glob, mat: 'MAGMA' }, key: 'earth+fire', owner: b, x: mo.x, y: mo.y, vx: lob.vx, vy: lob.vy, g: 380, age: 0 });
+            this.burst(mo.x, mo.y, 10, [[255, 190, 90], [255, 120, 40]], 90); this.sfx('magma', mo.x, mo.y, 0.9);
+          }
+        }
+        if (b.hp < b.maxHp * F.overflowAt && (b.riseN || 0) < F.riseMax) {
+          if (!b.overflow) { b.overflow = true; this.events.push({ type: 'toast', kind: 'big', text: 'The forge overflows' }); }
+          b.riseT = (b.riseT || 0) + DT;
+          if (b.riseT >= F.riseEvery) {
+            b.riseT = 0; b.riseN = (b.riseN || 0) + 1;
+            for (let x = x0; x <= x1; x++) { const top = this.lakeTop(x); if (top == null || top < L.surface - B.rise - b.riseN - 3) continue; if (w.get(x, top - 1) === M.EMPTY) { w.set(x, top - 1, M.MAGMA); w.life[(top - 1) * w.w + x] = 255; } }
+            this.shake = Math.max(this.shake, 2);
+          }
+        }
+      }
       // never below the bottom of its lair
       b.y = Math.min(b.y, L.y + L.ry * 1.9);
       // the body follows the head

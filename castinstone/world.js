@@ -1553,7 +1553,9 @@ const KWorld = (() => {
           if (ex * ex + ey * ey < 1 && mat[y * w + x] === M.EMPTY) mat[y * w + x] = M.DIRT;
         }
       }
-      return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: Math.floor(n.y + n.ry * 0.15), level: this.levelAt(n.x, n.y), boss };
+      const L = { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: Math.floor(n.y + n.ry * 0.15), level: this.levelAt(n.x, n.y), boss };
+      if (this.deep && boss === 'emberwyrm') L.forge = this.buildForge(L, s);   // v1.42: the Emberwyrm's lake is the diggers' drowned forge
+      return L;
           }
 
     // v1.39 (plan step 3): the Hollow King's throne hall, in place of a lake. A long brick hall the diggers built for
@@ -1592,6 +1594,30 @@ const KWorld = (() => {
       const roofed = x => SOLID[mat[(roof(x) - 1) * w + x]] && SOLID[mat[(roof(x) - 2) * w + x]];
       const lamps = [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75].map(f => { let x = Math.round(cx + f * half); for (let d = 0; d < 40 && !roofed(x); d++) x += f < 0 ? -1 : 1; return { x, top: roof(x), y: floor - 72 - Math.round(Math.abs(f) * 14) }; });
       return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'hollowking', hall: { x0, x1, floor, roofMid: roof(cx) }, lamps };   // (World.hallRoof(hall, x) gives the roof's first open row)
+    }
+
+    // v1.42 (plan step 4): the drowned forge round the Emberwyrm's lake. Three brick cisterns of water hang from the roof
+    // over the lake, clear of the ledges (break one and its water cools a patch of the lake to stone the wyrm can be
+    // stranded on); chains hang from the roof; furnace mouths stand at the lake's ends (the forge spits from them later
+    // in the fight) and an anvil on the middle ledge. Built only of brick and water on the lake's own outline.
+    buildForge(L, s) {
+      const { w } = this, mat = this.mat, cisterns = [], mouths = [];
+      const ceilAt = x => { let y = Math.round(L.y - L.ry * 0.5); while (y > L.y - L.ry * 1.6 && !SOLID[mat[y * w + x]]) y--; return y; };
+      for (const f of [-0.56, 0.2, 0.56]) {
+        const x = Math.round(L.x + f * L.rx), cy = ceilAt(x);
+        if (cy <= L.y - L.ry * 1.6 + 1) continue;
+        for (let yy = cy - 2; yy <= cy + 9; yy++) for (let xx = x - 11; xx <= x + 11; xx++) {
+          const wall = Math.abs(xx - x) >= 10 || yy >= cy + 8 || yy <= cy;
+          mat[yy * w + xx] = wall ? M.BRICK : M.WATER; this.life[yy * w + xx] = 0;
+        }
+        cisterns.push({ x, y: cy + 4 });
+      }
+      const deco = this._hallDecor = this._hallDecor || [];
+      for (const f of [-0.85, -0.3, 0.38, 0.86]) { const x = Math.round(L.x + f * L.rx), cy = ceilAt(x); deco.push({ kind: 'chain', x, y0: cy + 1, y1: cy + 18 + ((x * 13) % 19) }); }
+      for (const side of [-1, 1]) { const x = Math.round(L.x + side * L.rx * 0.93); mouths.push({ x, y: L.surface - 12 }); deco.push({ kind: 'art', name: 'furnace', x: x - 8, y: L.surface - 24 }); }
+      const ax = Math.round(L.x); let ay = Math.round(L.y - L.ry * 0.25) - 4; while (ay < L.surface && !SOLID[mat[(ay + 1) * w + ax]]) ay++;
+      deco.push({ kind: 'art', name: 'anvil', x: ax - 6, y: ay - 5 });
+      return { cisterns, mouths };
     }
 
     // v1.41 (plan step 4): the Heartroot's chamber, in place of a lake. A shaft 300 high, as wide as any arena, its walls

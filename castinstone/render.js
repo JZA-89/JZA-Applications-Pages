@@ -13,7 +13,7 @@ const KRender = (() => {
   const LAMP_ON = { k: [44, 36, 34], y: [255, 214, 130], o: [255, 170, 80] };
   // v1.36: small pictures on the back wall in the diggers' rooms (world.decor kind 'art'): bones, picks, carved
   // markers, a winch. Drawn only where the back wall shows, so ground in front always hides them.
-  const ART_PAL = { r: [92, 40, 120], w: [214, 204, 178], d: [150, 140, 120], k: [36, 28, 34], s: [156, 158, 170], b: [116, 80, 50], p: [96, 90, 104], c: [42, 38, 48], i: [84, 80, 90], g: [200, 166, 90] };
+  const ART_PAL = { o: [236, 110, 40], y: [255, 196, 90], r: [92, 40, 120], w: [214, 204, 178], d: [150, 140, 120], k: [36, 28, 34], s: [156, 158, 170], b: [116, 80, 50], p: [96, 90, 104], c: [42, 38, 48], i: [84, 80, 90], g: [200, 166, 90] };
   const ART = {
     skull: ['.www.', 'wkwkw', 'wwwww', '.wkw.', '.ddd.'],
     bones: ['.w...w...', 'wwddwwwdw', '.dwwwwdw.', '..ddddd..'],
@@ -21,6 +21,8 @@ const KRender = (() => {
     arrowR: ['ppppppppp', 'pppppcppp', 'ppppppcpp', 'pcccccccp', 'ppppppcpp', 'pppppcppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
     arrowL: ['ppppppppp', 'pppcppppp', 'ppcpppppp', 'pcccccccp', 'ppcpppppp', 'pppcppppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
     arrowD: ['ppppppppp', 'ppppcpppp', 'ppppcpppp', 'ppcpcpcpp', 'pppcccppp', 'ppppcpppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
+    furnace: ['....pppppppp....', '..pppppppppppp..', '.ppppkkkkkkpppp.', '.pppkooooookppp.', 'pppkooyyyyookppp', 'ppkooyyyyyyookpp', 'ppkoyyyyyyyyokpp', 'pkooyyyyyyyyookp', 'pkooyyyyyyyyookp', 'pkooooooooooookp', 'pkkkkkkkkkkkkkkp', 'pppppppppppppppp'],
+    anvil: ['.iiiiiiiiii.', 'iiiiiiiiiiii', '..iiiiiiii..', '....iiii....', '....iiii....', '..iiiiiiii..'],
     throne: ['.....ggggg.....', '....gpppppg....', '....pprrrpp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '..ppprrrrrppp..', '..pgpppppppgp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '.ppp.......ppp.', 'ppppppppppppppp'],
     wheel: ['..iiiii..', '.i..i..i.', 'i...i...i', 'i...i...i', 'iiiigiiii', 'i...i...i', 'i...i...i', '.i..i..i.', '..iiiii..'],
   };
@@ -1220,6 +1222,11 @@ const KRender = (() => {
               }
             }
           }
+        } else if (d.kind === 'chain') {
+          // v1.42: a forge chain hanging from the roof, links of two greys, a hook at its end
+          const sx = d.x - cx; if (sx < -3 || sx > VW + 3 || d.y1 < cy || d.y0 > cy + VH) continue;
+          for (let y = Math.max(d.y0, cy); y <= Math.min(d.y1, cy + VH - 1); y++) { const vy = y - cy, link = ((y - d.y0) >> 1) & 1, o = vy * VW + sx; if (sx >= 0 && sx < VW && kind[o] === 2) buf[o] = link ? pack(96, 92, 100) : pack(64, 60, 68); if (link && sx + 1 < VW && kind[o + 1] === 2) buf[o + 1] = pack(52, 48, 56); }
+          for (const [dx, dy] of [[0, 1], [1, 2], [2, 1], [2, 0]]) { const vx = sx + dx, vy = d.y1 + dy - cy, o = vy * VW + vx; if (vx >= 0 && vy >= 0 && vx < VW && vy < VH && kind[o] === 2) buf[o] = pack(110, 104, 112); }
         } else if (d.kind === 'vine') {
           // v1.41: a root running down the Heart Chamber's back wall, wavering, darker at its edges
           const sx0 = d.x - cx; if (sx0 > VW + 12 || sx0 < -12 - d.w || d.y1 < cy || d.y0 > cy + VH) continue;

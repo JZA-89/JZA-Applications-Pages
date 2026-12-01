@@ -490,7 +490,11 @@ const KData = (() => {
       swim: 95, bubble: 0.85, breach: 270, breachUp: 300, gravity: 420, contact: 26, knock: 220, touchCd: 0.8,
       spitEvery: 3.6, spitCount: 3, spitCountRage: 5, glob: 12, globPower: 16, strand: 4.5, strandMul: 2,
       rise: 6, segments: 12, rageAt: 0.5, reset: 8, xpMul: 15, shardsMul: 40,
-      affinity: { fire: 0, water: 1.6, lightning: 1.2 } },
+      affinity: { fire: 0, water: 1.6, lightning: 1.2 },
+      // v1.42 (plan step 4): in the drowned forge (the deep world). Below bellowsAt the forge roars: every meltEvery s up to
+      // meltCells of the stone the lake was cooled to melts back, and every furnaceEvery s a furnace mouth spits at you.
+      // Below overflowAt the lake rises a row every riseEvery s, riseMax rows in all.
+      forge: { bellowsAt: 0.6, meltEvery: 2.5, meltCells: 40, furnaceEvery: 4, overflowAt: 0.25, riseEvery: 2.5, riseMax: 16 } },
   };
 
   bosses.hollowking = { name: 'The Hollow King', region: 'deep', core: 'Hollow crown',
