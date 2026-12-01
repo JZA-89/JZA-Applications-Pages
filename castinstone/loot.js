@@ -56,6 +56,13 @@
   }
   // what breaking a stone gives (shards are spent at Lodestones, see treasure)
   const shardValue = r => Math.round((3 + 2 * r.level) * [1, 2.5, 6, 15][r.tier]);
+  // v1.54: a stat as a number (what its points do), for the side-by-side comparison and the Forge
+  const UNIT = { attack: [1, 'Attack', ''], defence: [1, 'Defence', ''], vitality: [10, 'Maximum health', ''], mana: [6, 'Maximum mana', ''], focus: [8, 'Mana refill', '%'], speed: [5, 'Run speed', '%'] };
+  const unitOf = k => UNIT[k] || [6, RU.statNames[k], '%'];
+  const amount = (r, k) => { const T = r && RU.types[r.type]; return T && T.stats[k] ? RU.value(T.stats[k], r.tier, r.level) * unitOf(k)[0] : 0; };
+  const fmtAmt = (k, x) => { const u = unitOf(k); return (x < 0 ? '−' : '+') + (u[2] ? Math.round(Math.abs(x)) : Math.round(Math.abs(x) * 10) / 10) + u[2]; };
+  // how good a stone is against another of its own kind (the same stats and trait, scaled by grade and level)
+  const worth = r => RU.tiers[r.tier].mult * (1 + 0.15 * (r.level - 1));
   const tile = (r, attrs, sel) => r
     ? `<button type="button" class="gemtile${sel ? ' sel' : ''}" style="--t:${css(RU.tiers[r.tier].color)}" ${attrs} title="${RU.types[r.type].name} · ${RU.tiers[r.tier].name} · level ${r.level}">${runeIcon(r.type)}<span class="lv">${r.level}</span></button>`
     : `<span class="gemtile empty">${KIcon('rune')}</span>`;
@@ -87,6 +94,7 @@
   let place = null;    // the chosen place: 'head', 'core', 'arms' or 'legs'
   let picked = null;   // { slot } for a worn stone or { bag: index }
   let refocus = null;  // with a controller: what to put the cursor on after the tab is redrawn
+  let cull = null;     // v1.54: the place whose weaker copies are one press from being broken
   const POS = { head: [50, 15], arms: [15, 50], core: [85, 50], legs: [50, 85] };   // where each place sits in the panel (%)
   const ANCHOR = { head: [50, 33], arms: [37, 47], core: [63, 47], legs: [50, 66] }; // where its line meets the golem (%)
   window.KRest = {
@@ -114,30 +122,51 @@
       }
       html += '</div>';
       // the side panel: this place's stones and the chosen one
-      const worn = p.runes[place], spares = p.inventory.map((r, i) => ({ r, i })).filter(o => RU.types[o.r.type].slot === place).sort((a, b) => b.r.tier - a.r.tier || b.r.level - a.r.level || a.i - b.i);
-      const chip = (r, attrs, sel, tick) => `<button type="button" class="rr-chip${sel ? ' sel' : ''}" style="--t:${css(RU.tiers[r.tier].color)}" ${attrs} title="${RU.types[r.type].name} · ${RU.tiers[r.tier].name} · level ${r.level}">${runeIcon(r.type)}<i class="lv">${r.level}</i>${tick ? '<i class="tick">✓</i>' : ''}${r.fresh && !sel ? '<i class="new"></i>' : ''}</button>`;
-      html += `<div class="rr-side"><header class="rr-head"><b>${RU.slotNames[place]}</b><span></span><small>${(worn ? 1 : 0) + spares.length} found</small></header>`;
-      html += '<div class="rr-chips">' + (worn ? chip(worn, `data-worn="${place}"`, picked && picked.slot, true) : '<span class="rr-none">Nothing worn</span>') + (spares.length ? '<span class="rr-sep"></span>' + spares.map(o => chip(o.r, `data-bag="${o.i}"`, picked && picked.bag === o.i, false)).join('') : '') + '</div>';
+      // v1.54: grouped by kind, best first in each kind, so copies sit side by side; a spare with a better copy of its kind
+      // (worn or carried) is marked weaker, and all of them can be broken at once (a second press confirms)
+      const worn = p.runes[place], spares = p.inventory.map((r, i) => ({ r, i })).filter(o => RU.types[o.r.type].slot === place);
+      const all = [...(worn ? [{ r: worn, worn: true }] : []), ...spares], kinds = Object.keys(RU.types).filter(t => all.some(o => o.r.type === t));
+      const weak = new Set();
+      const groups = kinds.map(t => { const list = all.filter(o => o.r.type === t).sort((x, y) => worth(y.r) - worth(x.r) || (y.worn ? 1 : 0) - (x.worn ? 1 : 0) || x.i - y.i); list.forEach((o, k) => { if (k && !o.worn) weak.add(o.i); }); return { t, list }; });
+      const chip = (o, sel) => { const r = o.r, attrs = o.worn ? `data-worn="${place}"` : `data-bag="${o.i}"`;
+        return `<button type="button" class="rr-chip${sel ? ' sel' : ''}${weak.has(o.i) ? ' weak' : ''}" style="--t:${css(RU.tiers[r.tier].color)}" ${attrs} title="${RU.types[r.type].name} · ${RU.tiers[r.tier].name} · level ${r.level}${o.worn ? ' · worn' : weak.has(o.i) ? ' · a better one is carried or worn' : ''}">${runeIcon(r.type)}<i class="lv">${r.level}</i>${o.worn ? '<i class="tick">✓</i>' : ''}${weak.has(o.i) ? '<i class="dn"></i>' : ''}${r.fresh && !sel ? '<i class="new"></i>' : ''}</button>`; };
+      html += `<div class="rr-side"><header class="rr-head"><b>${RU.slotNames[place]}</b><span></span><small>${all.length} found</small></header>`;
+      html += '<div class="rr-list">' + (groups.length ? groups.map(G => `<div class="rr-group"><p class="rr-gname">${runeIcon(G.t)}<b>${RU.types[G.t].name}</b><small>${G.list.length}</small></p><div class="rr-chips">${G.list.map(o => chip(o, o.worn ? picked && picked.slot : picked && picked.bag === o.i)).join('')}</div></div>`).join('') : '<span class="rr-none">Nothing found for this place yet</span>') + '</div>';
       if (stone) {
-        const T = RU.types[stone.type], tier = RU.tiers[stone.tier], other = !picked.slot && worn;
-        html += `<div class="rr-card" style="--t:${css(tier.color)}"><div class="rr-title"><span class="rr-big">${runeIcon(stone.type)}</span><div><h3>${T.name}</h3><p>${tier.name} · Level ${stone.level}${picked.slot ? ' · Worn' : stone.fresh ? ' · <b class="rr-new">New</b>' : ''}</p></div></div>
-          <div class="rr-stats">${statLines(stone)}</div>
+        const T = RU.types[stone.type], tier = RU.tiers[stone.tier], other = !picked.slot && worn ? worn : null;
+        const keys = [...new Set([...Object.keys(T.stats), ...(other ? Object.keys(RU.types[other.type].stats) : [])])];
+        let table = `<div class="rr-table${other ? '' : ' one'}">` + (other ? `<div class="rr-tr rr-th"><span></span><span>Worn</span><span>This</span></div>` : '');
+        for (const k of keys) {
+          const mine = amount(stone, k), theirs = other ? amount(other, k) : 0, d = mine - theirs, u = unitOf(k), small = Math.abs(d) < (u[2] ? 0.5 : 0.05);
+          table += `<div class="rr-tr"><span>${u[1]}</span>${other ? `<span>${theirs ? fmtAmt(k, theirs) : '—'}</span>` : ''}<span><b>${mine ? fmtAmt(k, mine) : '—'}</b>${other && !small ? `<i class="${d > 0 ? 'up' : 'down'}">${fmtAmt(k, d)}</i>` : ''}</span></div>`;
+        }
+        table += '</div>';
+        const OT = other && RU.types[other.type], sameKind = other && other.type === stone.type;
+        html += `<div class="rr-card" style="--t:${css(tier.color)}"><div class="rr-title"><span class="rr-big">${runeIcon(stone.type)}</span><div><h3>${T.name}</h3><p>${tier.name} · Level ${stone.level}${picked.slot ? ' · Worn' : stone.fresh ? ' · <b class="rr-new">New</b>' : weak.has(picked.bag) ? ' · <b class="rr-weak">Weaker copy</b>' : ''}</p></div></div>
+          ${table}
           ${T.trait ? `<div class="rr-trait">${T.desc}</div>` : `<p class="rr-desc">${T.desc}</p>`}
-          ${other ? `<p class="rr-cmp">Replaces ${RU.types[other.type].name} (${RU.tiers[other.tier].name}, level ${other.level}): ${statLines(other)}</p>` : ''}
+          ${other && !sameKind && OT.trait ? `<p class="rr-cmp">Gives up the worn ${OT.name}'s trait: ${OT.desc}</p>` : ''}
           <div class="rr-btns">${picked.slot ? '<button type="button" class="btn small" data-off>Take off</button>'
             : `<button type="button" class="btn small primary" data-equip>Equip</button><button type="button" class="btn small" data-break>Break for ${KIcon('shard')}${shardValue(stone)}</button>`}</div></div>`;
       } else html += `<div class="rr-card empty"><p class="rr-desc">No ${RU.slotNames[place].toLowerCase()} stone yet. Runestones drop from creatures and lie in relic caches.</p></div>`;
-      html += `<p class="rr-bag">${KIcon('rune')}${p.inventory.length} of ${RU.bag} spare stones carried</p></div></div>`;
+      const weakHere = [...weak], cullShards = weakHere.reduce((t, i) => t + shardValue(p.inventory[i]), 0);
+      html += `<footer class="rr-foot"><p class="rr-bag">${KIcon('rune')}${p.inventory.length} of ${RU.bag} spare stones carried</p>`
+        + (weakHere.length ? `<button type="button" class="btn small${cull === place ? ' confirm' : ''}" data-cull>${cull === place ? `Press again to break ${weakHere.length}` : `Break ${weakHere.length} weaker cop${weakHere.length === 1 ? 'y' : 'ies'}`} for ${KIcon('shard')}${cullShards}</button>` : '') + '</footer></div></div>';
+      const keep = view.querySelector('.rr-list'), keepTop = keep ? keep.scrollTop : 0;
       view.innerHTML = html;
+      // v1.54: the list keeps its place when redrawn, and the stone chosen is in sight in it
+      { const L = view.querySelector('.rr-list'), S = L && L.querySelector('.rr-chip.sel'); if (L) { L.scrollTop = keepTop; if (S) { const lr = L.getBoundingClientRect(), sr = S.getBoundingClientRect(); if (sr.bottom > lr.bottom) L.scrollTop += sr.bottom - lr.bottom + 10; else if (sr.top < lr.top) L.scrollTop -= lr.top - sr.top + 10; } } }
       // the stone on show has now been looked at: its mark goes (through act, so both devices agree in co-op)
       if (stone && stone.fresh && picked.bag != null) { window.cis.act('seeRune', picked.bag); if (!KNet.on) window.cis.save(); }
       { const t = $('tabRunes'), d = t.querySelector('.dot'), any = p.inventory.some(o => o.fresh); if (d && !any) d.remove(); else if (!d && any) t.insertAdjacentHTML('beforeend', '<i class="dot new"></i>'); }
       const c = $('dollGolem');
       KRender.preview(c, p.skin, p.slots);
       c.style.width = (c.width * 4) + 'px'; c.style.height = (c.height * 4) + 'px';
+      if (refocus && /data-(bag|worn)/.test(refocus)) { const cd = view.querySelector('.rr-card'); if (cd && cd.getBoundingClientRect().bottom > innerHeight) cd.scrollIntoView({ block: 'nearest' }); }   // (v1.54: on a short screen the panel scrolls: the stone chosen comes into sight)
       if (refocus && document.body.dataset.device === 'pad') { const f = view.querySelector(refocus) || view.querySelector('[data-place]'); if (f) f.focus({ preventScroll: true }); }
       refocus = null;
       const redraw = () => this.build(game, p, 'runes'), rebuild = () => { window.cis.save(true); redraw(); };
+      view.querySelectorAll('button:not([data-cull])').forEach(b => b.addEventListener('click', () => { cull = null; }, true));
       view.querySelectorAll('[data-place]').forEach(b => b.addEventListener('click', () => { if (place !== b.dataset.place) { place = b.dataset.place; picked = null; } refocus = `[data-place="${place}"]`; redraw(); }));
       view.querySelectorAll('[data-worn]').forEach(b => b.addEventListener('click', () => { picked = { slot: b.dataset.worn }; refocus = `[data-worn="${place}"]`; redraw(); }));
       view.querySelectorAll('[data-bag]').forEach(b => b.addEventListener('click', () => { picked = { bag: +b.dataset.bag }; refocus = `[data-bag="${b.dataset.bag}"]`; redraw(); }));
@@ -145,6 +174,12 @@
       on('[data-equip]', () => { window.cis.act('equip', picked.bag); picked = { slot: place }; refocus = '[data-off]'; rebuild(); });
       on('[data-off]', () => { window.cis.act('unequip', place); picked = null; refocus = `[data-place="${place}"]`; rebuild(); });
       on('[data-break]', () => { window.cis.act('breakRune', picked.bag); picked = null; refocus = `[data-place="${place}"]`; window.cis.save(true); window.cis.rest(); });
+      on('[data-cull]', () => {
+        if (cull !== place) { cull = place; refocus = '[data-cull]'; redraw(); return; }
+        cull = null; picked = null;
+        for (const i of [...weak].sort((x, y) => y - x)) window.cis.act('breakRune', i);   // (from the last, so the others keep their places in the bag)
+        refocus = `[data-place="${place}"]`; window.cis.save(true); window.cis.rest();
+      });
     },
   };
 
@@ -153,15 +188,21 @@
   window.KRest.forge = (game, p) => {
     const T = KData.treasure, view = $('forgeView');
     const pc = T.pointCost(p.bought || 0), cost = n => `<span class="cost">${KIcon('shard')}${n}</span>`;
-    let html = `<p class="forge-head">Shards come from crystal veins (any digging spell breaks them), relic caches, champions and spare runestones you break.</p>
-      <div class="frow"><span class="gemtile" style="--t:#ffd37a">${KIcon('star')}</span><div><b>A stat point</b><span>Spend it in the Stats tab. Each one costs more than the last.</span></div><button type="button" class="btn small primary" data-buy ${p.shards >= pc ? '' : 'disabled'}>Buy ${cost(pc)}</button></div>`;
+    // v1.54: two panels: the shards you have and the stat point they buy; and every worn stone, with what strengthening it gives
+    let html = `<div class="fg"><section class="fg-buy"><div class="fg-purse">${KIcon('shard')}<b>${p.shards || 0}</b><small>shards</small></div>
+      <p class="fg-where">Shards come from crystal veins (any digging spell breaks them), relic caches, champions, and spare runestones you break.</p>
+      <div class="fg-card"><span class="fg-medal">${KIcon('star')}</span><div><b>A stat point</b><small>${p.bought ? `${p.bought} bought so far; ` : ''}each costs ${T.pointCost(1) - T.pointCost(0)} more than the last</small></div>
+      <button type="button" class="btn primary" data-buy ${p.shards >= pc ? '' : 'disabled'}>Buy ${cost(pc)}</button></div></section>
+      <section class="fg-list"><header class="rr-head"><b>Strengthen</b><span></span><small>worn stones</small></header>`;
     for (const slot of RU.slots) {
       const r = p.runes[slot];
       if (!r) { html += `<div class="frow dim"><span class="gemtile empty">${KIcon('rune')}</span><div><b>${RU.slotNames[slot]}</b><span>Nothing worn</span></div><span></span></div>`; continue; }
-      const c = T.levelUpCost(r), max = r.level >= T.maxRuneLevel, next = { ...r, level: r.level + 1 };
-      html += `<div class="frow"><span class="gemtile" style="--t:${css(RU.tiers[r.tier].color)}">${runeIcon(r.type)}<span class="lv">${r.level}</span></span><div><b style="color:${css(RU.tiers[r.tier].color)}">${RU.types[r.type].name}</b><span>Level ${r.level} → ${r.level + 1}: ${statLines(next)}</span></div>` +
+      const c = T.levelUpCost(r), max = r.level >= T.maxRuneLevel, next = { ...r, level: r.level + 1 }, ty = RU.types[r.type];
+      const gain = Object.keys(ty.stats).map(k => `${unitOf(k)[1]} ${fmtAmt(k, amount(r, k))}${max ? '' : ` <i>→ ${fmtAmt(k, amount(next, k))}</i>`}`).join(' · ');
+      html += `<div class="frow" style="--t:${css(RU.tiers[r.tier].color)}"><span class="gemtile" style="--t:${css(RU.tiers[r.tier].color)}">${runeIcon(r.type)}<span class="lv">${r.level}</span></span><div><b style="color:${css(RU.tiers[r.tier].color)}">${ty.name}</b><span>${RU.slotNames[slot]} · Level ${r.level}${max ? ' (the highest)' : ` → ${r.level + 1}`}</span><span class="fg-gain">${gain}</span><span class="fg-lv"><i style="width:${(100 * r.level / T.maxRuneLevel).toFixed(1)}%"></i></span></div>` +
         `<button type="button" class="btn small" data-lvl="${slot}" ${!max && p.shards >= c ? '' : 'disabled'}>${max ? 'Highest level' : 'Strengthen ' + cost(c)}</button></div>`;
     }
+    html += '</section></div>';
     view.innerHTML = html;
     // v1.03: with a controller the cursor stays on the button just pressed (it jumped to Buy, so a second press bought a point)
     if (forgeFocus && document.body.dataset.device === 'pad') { const f = view.querySelector(forgeFocus); if (f) f.focus({ preventScroll: true }); }

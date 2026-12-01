@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.53';
+  const VERSION = 'v1.54';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -184,7 +184,7 @@
     $('specialsTitle').textContent = `Special spells · ${known.length} of ${ids.length}`;
     // by tier: the number of elements tells you how long an unknown one is
     const TIER = ['', 'First circle · three elements', 'Second circle · four elements', 'Third circle · five elements', 'Fourth circle · six elements', 'Fifth circle · seven elements'];
-    // v1.53 (audit): the words follow what is in your hands (touch named a mouse button)
+    // v1.54 (audit): the words follow what is in your hands (touch named a mouse button)
     const dev = KInput.device, castHow = dev === 'touch' ? 'cast it as a Shot' : dev === 'pad' ? 'press ' + KInput.label('pad', 'shot') : 'left click';
     book.querySelectorAll('.hd small').forEach((el, k) => { const md = KData.modes[k]; el.textContent = dev === 'touch' ? '' : dev === 'pad' ? (md === 'lift' ? 'hold ' + KInput.label('pad', 'jump') + ' in the air' : KInput.label('pad', md)) : MODE_LABEL[md][1]; });
     let html = '<p class="note" style="margin:0 0 4px">' + (game.world.deep ? `Type one in its exact order, then ${castHow}. Each band holds nine, on rune tablets, behind locks and with its champions; the deeper the band, the higher the circle.` : `Type one in its exact order, then ${castHow}. Tomes in relic caches, rune tablets, champions and the Emberwyrm teach them; the deeper the cave, the higher the circle.`) + '</p>';
@@ -525,6 +525,7 @@
     if (mode === 'play') return;
     const wrap = openWrap();
     if (a.map && mode === 'map') { resume(); return; }   // v1.05: the map button closes the map it opened
+    if (a.back && mode === 'rest' && document.activeElement && document.activeElement.closest('#mtDetail')) { const n = document.querySelector('.mt-node.sel'); if (n) { n.focus({ preventScroll: true }); return; } }   // (v1.54: B from a rank's button returns to its node)
     if (a.pause || a.back) { if (titleSub && (mode === 'start' || mode === 'pause')) homeBack(); else if (mode !== 'start') resume(); return; }   // on a page opened from the title, back returns to it
     if (a.tab) {
       const tabs = [...wrap.querySelectorAll('.tab')].filter(shown);
@@ -556,7 +557,7 @@
       if (!far || (t && !body.contains(t) && dy > 0)) return false; body.scrollBy({ top: dy * h * 0.8 }); return true; };
     // the nearest button in the direction pressed; one in line with this one beats one off to the side
     // down from a tab goes to the first control of that tab, in reading order
-    if (a.dy && body && cur.classList.contains('tab') && ![...body.querySelectorAll('button')].some(shown) && page(null, a.dy)) return;   // (v1.53, review: the Mastery tab before a rank is ready)
+    if (a.dy && body && cur.classList.contains('tab') && ![...body.querySelectorAll('button')].some(shown) && page(null, a.dy)) return;   // (v1.54, review: the Mastery tab before a rank is ready)
     if (a.dy > 0 && cur.classList.contains('tab')) { const f = [...wrap.querySelectorAll('.shell-body button')].filter(shown)[0]; if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); return; } }
     // v1.03: the four places round the golem on the Runestones tab have fixed neighbours (as MORPHOS's ring), since the
     // nearest-button rule sent Left from Core to Head
@@ -604,67 +605,184 @@
       if (t.dataset.tab === 'mastery' && KData.elementOrder.some(el => game.masteryReady(p, el))) t.insertAdjacentHTML('beforeend', '<i class="dot"></i>');
     }
     for (const v of document.querySelectorAll('.rest-view')) v.hidden = v.dataset.view !== restTab;
-    // stats
-    const grid = $('statGrid');
-    grid.innerHTML = '';
-    for (const s of P.stats) {
-      const n = p.alloc[s.id] || 0, row = document.createElement('div');
-      row.className = 'stat';
-      row.style.setProperty('--c', s.el ? elements[s.el].css : STAT_COL[s.id]);
-      let pips = ''; for (let k = 0; k < 12; k++) pips += `<i class="${k < n ? 'on' : ''}"></i>`;
-      row.innerHTML = `<span class="si">${KIcon(STAT_ICON[s.id])}</span><span class="sn">${s.name}</span><span class="sv">${s.show(n)}</span><span class="sd">${s.desc}</span><span class="pips" title="${n} point${n === 1 ? '' : 's'} spent">${pips}</span>`;
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'plus'; b.textContent = '+'; b.disabled = p.points <= 0;
-      b.setAttribute('aria-label', `Add a point to ${s.name}`);
-      b.addEventListener('click', () => { if (act('spendPoint', s.id)) { buildRest(); save(true); const nb = grid.querySelectorAll('.plus')[P.stats.indexOf(s)]; if (nb && !nb.disabled) nb.focus({ preventScroll: true }); } });
-      row.appendChild(b);
-      grid.appendChild(row);
+    // v1.54: each tab draws itself (stats, mastery and travel here; runestones and the forge in loot.js)
+    if (restTab === 'stats') renderSheet(p);
+    if (restTab === 'mastery') renderTree(p);
+    if (restTab === 'travel') renderTravel(p, here);
+    if (window.KRest) window.KRest.build(game, p, restTab);
+  }
+  // ---------- v1.54: the Stats tab, a sheet: the golem and everything it adds up to on the left, the five stats on the right ----------
+  // Each stat shows its whole value (base, points, runestones and lasting gifts) and what one more point makes it.
+  function runeSums(p) { const RU = KData.runes, a = {}; for (const s of RU.slots) { const r = p.runes[s]; if (!r || !RU.types[r.type]) continue; const T = RU.types[r.type]; for (const k in T.stats) a[k] = (a[k] || 0) + RU.value(T.stats[k], r.tier, r.level); } return a; }
+  function renderSheet(p) {
+    const P = KData.progression, PD = KData.player, a = runeSums(p), B = game.boons(p), r1 = x => Math.round(x * 10) / 10, view = $('statsView');
+    const pct = x => '+' + Math.round(x) + '%';
+    // per stat: [the whole value, one point more, unit per point, base, from runestones, from gifts]
+    const NUM = {
+      attack: { now: p.stats.attack, per: 1, base: 10, rune: a.attack || 0, gift: 0, fmt: r1 },
+      defence: { now: p.stats.defence, per: 1, base: 10, rune: a.defence || 0, gift: 0, fmt: r1 },
+      vitality: { now: p.maxHp, per: 10, base: PD.hp, rune: 10 * (a.vitality || 0), gift: B.hp, fmt: Math.round },
+      mana: { now: p.maxMana, per: 6, base: PD.mana, rune: 6 * (a.mana || 0), gift: B.mana, fmt: Math.round },
+      focus: { now: 100 * (p.regenMul - 1), per: 8, base: 0, rune: 8 * (a.focus || 0), gift: 100 * B.regen, fmt: pct },
+    };
+    const spent = P.stats.reduce((t, s) => t + (p.alloc[s.id] || 0), 0), most = Math.max(12, ...P.stats.map(s => p.alloc[s.id] || 0));
+    let html = `<div class="sheet"><aside class="sheet-rail"><div class="sheet-figure"><canvas id="sheetGolem"></canvas><p class="sheet-who"><b>${KData.golems[p.skin] ? KData.golems[p.skin].name : 'Golem'}</b> · Level ${p.level}</p></div>`;
+    const sum = [['Health', Math.round(p.maxHp), 'var(--hp)'], ['Mana', Math.round(p.maxMana), 'var(--mana)'], ['Attack', r1(p.stats.attack), 'var(--gold)'], ['Defence', r1(p.stats.defence), '#c9c2d6'], ['Mana refill', pct(100 * (p.regenMul - 1)), 'var(--mana)'], ['Run speed', pct(100 * (p.speedMul - 1)), '#9fe0c0']];
+    html += '<dl class="sheet-sum">' + sum.map(([k, v, c]) => `<div style="--c:${c}"><dt>${k}</dt><dd>${v}</dd></div>`).join('') + '</dl>';
+    html += '<div class="sheet-els">' + KData.elementOrder.map(el => `<div style="--c:${elements[el].css}">${KIcon(el)}<span>${elements[el].name}</span><b>${pct(100 * (p.stats.power[el] - 1))}</b></div>`).join('') + '</div></aside>';
+    html += `<div class="sheet-main"><header class="sheet-head"><b>Stats</b><span></span><small>${p.points ? `<em>${p.points}</em> point${p.points === 1 ? '' : 's'} to spend` : `${spent} point${spent === 1 ? '' : 's'} spent`}</small></header><div class="sheet-rows">`;
+    for (const st of P.stats) {
+      const n = p.alloc[st.id] || 0, N = NUM[st.id], sg = v => { const t = String(N.fmt(v)); return t.startsWith('+') ? t : '+' + t; }, parts = [];
+      if (N.base) parts.push(`${N.fmt(N.base)} base`);
+      if (n) parts.push(`${sg(n * N.per)} from points`);
+      if (N.rune) parts.push(`${sg(N.rune)} from runestones`);
+      if (N.gift) parts.push(`${sg(N.gift)} from gifts`);
+      if (parts.length === 1 && !n) parts[0] = parts[0].replace(' base', ' to start');
+      let pips = ''; for (let k = 0; k < most; k++) pips += `<i class="${k < n ? 'on' : ''}"></i>`;
+      html += `<div class="srow" style="--c:${STAT_COL[st.id]}"><span class="si">${KIcon(STAT_ICON[st.id])}</span><div class="sname"><b>${st.name}</b><small>${st.desc}</small></div>`
+        + `<div class="spips" title="${n} point${n === 1 ? '' : 's'} spent">${pips}</div>`
+        + `<div class="sval"><b>${N.fmt(N.now)}</b>${p.points ? `<em>→ ${N.fmt(N.now + N.per)}</em>` : ''}<small>${parts.join(' · ')}</small></div>`
+        + `<button type="button" class="plus" data-stat="${st.id}" aria-label="Add a point to ${st.name}" ${p.points > 0 ? '' : 'disabled'}>+</button></div>`;
     }
-    // v1.48 (plan step 7): mastery, a card for each element: its rank, how far to the next, and its five ranks (a fork at
-    // II and IV). A rank that is ready is taken here (at a fork, by choosing one side); a fork taken can be changed for shards.
-    const mv = $('masteryView');
-    if (mv) {
-      const MS = KData.mastery, RN = ['I', 'II', 'III', 'IV', 'V']; mv.innerHTML = '';
-      for (const el of KData.elementOrder) {
-        const r = p.rank[el] || 0, need = r < 5 ? game.masteryNeed(r + 1) : 1, have = Math.floor(p.mxp[el] || 0), ready = game.masteryReady(p, el);
-        const box = document.createElement('div'); box.className = 'mastery'; box.style.setProperty('--c', elements[el].css);
-        box.innerHTML = `<div class="mh"><span class="si">${KIcon(el)}</span><b>${elements[el].name}</b><span class="mr">${r ? 'Rank ' + RN[r - 1] : 'No rank yet'} · ${Math.round(100 * game.masteryPower(p, el))}% harder</span>`
-          + `<span class="mp">${r >= 5 ? 'Mastered' : ready ? `Rank ${RN[r]} is ready` : `${have} of ${need}`}</span></div><div class="mbar"><i style="width:${r >= 5 ? 100 : Math.min(100, 100 * have / need).toFixed(1)}%"></i></div>`;
-        MS.trees[el].forEach((n, k) => {
-          const tier = k + 1, taken = tier <= r, next = tier === r + 1, opts = Array.isArray(n) ? n : [n], row = document.createElement('div');
-          row.className = 'mrow' + (taken ? ' taken' : '') + (opts.length > 1 ? ' fork' : ''); row.innerHTML = `<span class="mt">${RN[k]}</span>`;
-          opts.forEach((o, ci) => {
-            const chosen = taken && (opts.length === 1 || (p.fork[el][tier === 2 ? 0 : 1] || 0) === ci), swap = taken && !chosen, take = next && ready;
-            const b = document.createElement(take || swap ? 'button' : 'div'); if (take || swap) b.type = 'button';
-            b.className = 'mnode' + (chosen ? ' on' : '') + (take ? ' ready' : '');
-            b.innerHTML = `<b>${o.name}</b><small>${o.desc}</small>` + (swap ? `<em>Change to this · ${MS.swapCost} shards</em>` : take ? `<em>${opts.length > 1 ? 'Choose this' : 'Take this rank'}</em>` : '');
-            if (take) b.addEventListener('click', () => { if (act('takeRank', el, ci)) { buildRest(); save(true); } });
-            if (swap) { b.disabled = (p.shards || 0) < MS.swapCost; b.addEventListener('click', () => { if (act('swapFork', el, tier, ci)) { buildRest(); save(true); } }); }
-            row.appendChild(b);
-          });
-          box.appendChild(row);
-        });
-        mv.appendChild(box);
+    const gifts = [B.hp && `+${Math.round(B.hp)} health`, B.mana && `+${Math.round(B.mana)} mana`, B.regen && `${pct(100 * B.regen)} mana refill`].filter(Boolean);
+    html += `</div><footer class="sheet-foot"><p>${KIcon('star')}Each level gives ${P.pointsPerLevel} points; the Forge sells more for shards.</p>`
+      + (gifts.length ? `<p>${KIcon('crown')}Lasting gifts from ${[B.cores && `${B.cores} boss core${B.cores === 1 ? '' : 's'}`, B.champs && `${B.champs} champion${B.champs === 1 ? '' : 's'}`, B.tabs && `${B.tabs} rune tablet${B.tabs === 1 ? '' : 's'}`].filter(Boolean).join(', ')}: ${gifts.join(', ')}.</p>` : '')
+      + '</footer></div></div>';
+    view.innerHTML = html;
+    const c = $('sheetGolem'); KRender.preview(c, p.skin, p.slots); c.style.width = (c.width * 6) + 'px'; c.style.height = (c.height * 6) + 'px';
+    view.querySelectorAll('.plus').forEach(b => b.addEventListener('click', () => { if (act('spendPoint', b.dataset.stat)) { buildRest(); save(true); const nb = view.querySelector(`.plus[data-stat="${b.dataset.stat}"]`); if (nb && !nb.disabled) nb.focus({ preventScroll: true }); else if (document.body.dataset.device === 'pad') $('btnLeave').focus({ preventScroll: true }); } }));
+  }
+
+  // ---------- v1.54: the Mastery tab, a tree as MORPHOS's Lineage: four arms (one an element) out from a stone in the middle,
+  // ranks I to V outward, II and IV forked; a node chosen shows on the right with what it does and the button to take it ----------
+  const RN = ['I', 'II', 'III', 'IV', 'V'];
+  let treeSel = null;   // { el, tier (1 to 5), side (0 or 1) }
+  function nodeState(p, el, tier, side) {
+    const r = p.rank[el] || 0, fork = tier === 2 || tier === 4, f = (p.fork[el] || [0, 0])[tier === 2 ? 0 : 1] || 0;
+    if (tier <= r) return !fork || f === side ? 'taken' : 'skipped';
+    if (tier === r + 1) return game.masteryReady(p, el) ? 'ready' : 'next';
+    return 'locked';
+  }
+  function treeNodesOf(p) {
+    const out = [];
+    KData.elementOrder.forEach((el, i) => {
+      const ang = (-90 + 90 * i) * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+      for (let tier = 1; tier <= 5; tier++) {
+        const fork = tier === 2 || tier === 4, rad = 6 + tier * 7.6;
+        for (const side of fork ? [0, 1] : [0]) {
+          const off = fork ? (side ? 6.2 : -6.2) : 0;
+          out.push({ el, tier, side, fork, x: 50 + ca * rad - sa * off, y: 50 + sa * rad + ca * off, state: nodeState(p, el, tier, side), node: fork ? KData.mastery.trees[el][tier - 1][side] : KData.mastery.trees[el][tier - 1] });
+        }
+      }
+    });
+    return out;
+  }
+  const frontier = (p, el) => { const r = p.rank[el] || 0; return r >= 5 ? { el, tier: 5, side: 0 } : { el, tier: r + 1, side: 0 }; };
+  function renderTree(p) {
+    const view = $('masteryView'), nodes = treeNodesOf(p), MS = KData.mastery;
+    const find = q => q && nodes.find(n => n.el === q.el && n.tier === q.tier && n.side === q.side);
+    if (!find(treeSel)) {   // the first rank ready, else the next rank of the element closest to one
+      const ready = nodes.find(n => n.state === 'ready');
+      if (ready) treeSel = { el: ready.el, tier: ready.tier, side: ready.side };
+      else { const best = KData.elementOrder.map(el => { const r = p.rank[el] || 0; return { el, f: r >= 5 ? -1 : (p.mxp[el] || 0) / game.masteryNeed(r + 1) }; }).sort((x, y) => y.f - x.f)[0]; treeSel = frontier(p, best.el); }
+    }
+    const ns = 'http://www.w3.org/2000/svg';
+    let lines = '';
+    const at = (el, tier, side) => nodes.find(n => n.el === el && n.tier === tier && n.side === side);
+    for (const n of nodes) {
+      const parents = n.tier === 1 ? [{ x: 50, y: 50, state: 'taken' }] : nodes.filter(m => m.el === n.el && m.tier === n.tier - 1);
+      for (const m of parents) {
+        const on = n.state === 'taken' && m.state === 'taken', dead = n.state === 'skipped' || m.state === 'skipped', offer = !on && !dead && (n.state === 'ready' || n.state === 'next') && m.state === 'taken';
+        lines += `<line x1="${m.x}" y1="${m.y}" x2="${n.x}" y2="${n.y}" class="${on ? 'on' : offer ? 'offer' : dead ? 'dead' : ''}" style="--c:${elements[n.el].css}"/>`;
       }
     }
-    // travel
-    const tl = $('travelList');
-    tl.innerHTML = '';
-    for (const l of game.world.lodestones) {
-      if (!game.found.has(l.id)) continue;
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'trip';
-      const isHere = here && here.id === l.id, biome = game.world.biomes.find(x => x.name === l.region);
-      if (biome) b.style.setProperty('--c', rgb(biome.strata[0]));
-      const d = here ? Math.round(Math.hypot(l.x - here.x, l.y - here.y)) : 0;
-      b.innerHTML = `<b>${l.hub ? 'The hub' : l.region}</b><span>Level ${l.level}</span><small>${isHere ? 'You are here' : d + ' away'}</small>`;
-      b.disabled = isHere;
-      b.addEventListener('click', () => { act('travel', l.id); save(true); resume(); });
-      tl.appendChild(b);
+    let html = `<div class="mt"><div class="mt-stage"><div class="mt-tree"><svg class="mt-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg><span class="mt-core" aria-hidden="true">${KIcon('star')}</span>`;
+    KData.elementOrder.forEach((el, i) => { const r = p.rank[el] || 0;
+      html += `<span class="mt-label mt-at${i}" style="--c:${elements[el].css}"><b>${elements[el].name}</b><small>${r ? 'Rank ' + RN[r - 1] : 'No rank'} · ${Math.round(100 * game.masteryPower(p, el))}%</small></span>`; });
+    for (const n of nodes) {
+      const r = p.rank[n.el] || 0, need = game.masteryNeed(n.tier), prog = n.state === 'next' ? Math.min(1, (p.mxp[n.el] || 0) / need) : -1;
+      html += `<button type="button" class="mt-node ${n.state}${n.fork ? ' fork' : ''}" data-el="${n.el}" data-tier="${n.tier}" data-side="${n.side}" style="--c:${elements[n.el].css};left:${n.x}%;top:${n.y}%${prog >= 0 ? `;--pct:${Math.round(prog * 100)}` : ''}" aria-label="${elements[n.el].name} ${RN[n.tier - 1]}: ${n.node.name}, ${({ taken: 'taken', skipped: 'the other side was taken', ready: 'ready to take', next: 'filling', locked: 'not yet' })[n.state]}">${RN[n.tier - 1]}${n.fork ? `<sub>${n.side ? 'b' : 'a'}</sub>` : ''}</button>`;
     }
-    const unfound = game.world.lodestones.length - game.found.size;
-    $('travelNote').textContent = unfound ? `${unfound} more Lodestone${unfound === 1 ? '' : 's'} somewhere in the cave.` : 'You have found every Lodestone.';
-    if (window.KRest) window.KRest.build(game, p, restTab);
+    html += '</div></div><aside class="mt-side"><div class="mt-detail" id="mtDetail"></div><div class="mt-els">';
+    for (const el of KData.elementOrder) {
+      const r = p.rank[el] || 0, need = r < 5 ? game.masteryNeed(r + 1) : 1, have = p.mxp[el] || 0, ready = game.masteryReady(p, el);
+      let pips = ''; for (let k = 0; k < 5; k++) pips += `<i class="${k < r ? 'on' : ''}"></i>`;
+      html += `<button type="button" class="mt-el${ready ? ' ready' : ''}" data-pick="${el}" style="--c:${elements[el].css}">${KIcon(el)}<span>${elements[el].name}</span><span class="mt-bar"><i style="width:${r >= 5 ? 100 : Math.min(100, 100 * have / need).toFixed(1)}%"></i></span><span class="mt-pips">${pips}</span></button>`;
+    }
+    html += `</div></aside></div>`;
+    view.innerHTML = html;
+    const showDetail = () => {
+      const n = find(treeSel); if (!n) return;
+      view.querySelectorAll('.mt-node').forEach(b => b.classList.toggle('sel', b.dataset.el === n.el && +b.dataset.tier === n.tier && +b.dataset.side === n.side));
+      view.querySelectorAll('.mt-el').forEach(b => b.classList.toggle('on', b.dataset.pick === n.el));
+      const r = p.rank[n.el] || 0, other = n.fork ? MS.trees[n.el][n.tier - 1][1 - n.side] : null, need = game.masteryNeed(Math.min(5, r + 1)), have = Math.floor(p.mxp[n.el] || 0);
+      const kicker = `${elements[n.el].name} · Rank ${RN[n.tier - 1]}${n.fork ? ' · a fork' : ''}`;
+      const state = n.state === 'taken' ? (n.fork ? `Taken. ${other.name}, the other side, can be swapped in here for ${MS.swapCost} shards.` : 'Taken.')
+        : n.state === 'skipped' ? `${other.name} was taken here. This side can take its place for ${MS.swapCost} shards.`
+        : n.state === 'ready' ? (n.fork ? `Ready. Choosing this closes ${other.name}; it can be swapped in later for ${MS.swapCost} shards.` : 'Ready to take.')
+        : n.state === 'next' ? `Fills as you use ${elements[n.el].name.toLowerCase()}: the share of every kill its spells helped make.`
+        : 'Take the ranks before it first.';
+      let html = `<small class="mt-kicker">${kicker}</small><h3>${n.node.name}</h3><p class="mt-desc">${n.node.desc}</p><p class="mt-state">${state}</p>`;
+      if (n.state === 'next' || n.state === 'ready') html += `<div class="mt-xp"><span>${elements[n.el].name} mastery</span><b>${Math.min(have, need)} of ${need}</b><span class="mt-bar"><i style="width:${Math.min(100, 100 * have / need).toFixed(1)}%"></i></span></div>`;
+      if (n.state === 'ready') html += `<button type="button" class="btn primary" data-take>${n.fork ? 'Choose ' + n.node.name : 'Take rank ' + RN[n.tier - 1]}</button>`;
+      if (n.state === 'skipped') html += `<button type="button" class="btn" data-swap ${(p.shards || 0) >= MS.swapCost ? '' : 'disabled'}>Swap in for ${KIcon('shard')}${MS.swapCost}</button>`;
+      html += `<p class="mt-now">${KIcon(n.el)}${elements[n.el].name} hits ${Math.round(100 * game.masteryPower(p, n.el))}% harder from mastery${r ? ` (rank ${RN[r - 1]})` : ''}; every rank adds ${Math.round(100 * MS.perRank)}%, rank III twice.</p>`;
+      const d = $('mtDetail'); d.style.setProperty('--c', elements[n.el].css); d.innerHTML = html;
+      const take = d.querySelector('[data-take]'), swap = d.querySelector('[data-swap]');
+      if (take) take.addEventListener('click', () => { if (act('takeRank', n.el, n.side)) { save(true); buildRest(); const f = view.querySelector(`.mt-node[data-el="${n.el}"][data-tier="${n.tier}"][data-side="${n.side}"]`); if (f && document.body.dataset.device === 'pad') f.focus({ preventScroll: true }); } });
+      if (swap) swap.addEventListener('click', () => { if (act('swapFork', n.el, n.tier, n.side)) { save(true); buildRest(); const f = view.querySelector(`.mt-node[data-el="${n.el}"][data-tier="${n.tier}"][data-side="${n.side}"]`); if (f && document.body.dataset.device === 'pad') f.focus({ preventScroll: true }); } });
+    };
+    showDetail();
+    view.querySelectorAll('.mt-node').forEach(b => {
+      const pick = () => { treeSel = { el: b.dataset.el, tier: +b.dataset.tier, side: +b.dataset.side }; showDetail(); };
+      b.addEventListener('click', () => { pick(); const go = $('mtDetail').querySelector('[data-take], [data-swap]:not(:disabled)'); if (!go) return;
+        if (document.body.dataset.device === 'pad') go.focus({ preventScroll: true });   // (as MORPHOS: A on a node goes to its button; B comes back)
+        else if (document.body.dataset.device === 'touch') go.scrollIntoView({ block: 'nearest' }); });
+      b.addEventListener('focus', () => { if (document.body.dataset.device === 'pad') pick(); });   // with a controller the details follow the cursor
+    });
+    view.querySelectorAll('.mt-el').forEach(b => b.addEventListener('click', () => { const el = b.dataset.pick, r = p.rank[el] || 0; treeSel = frontier(p, el); showDetail(); }));
+  }
+
+  // ---------- v1.54: the Travel tab: the band's map with its Lodestones on it, and every Lodestone found, by band ----------
+  let travelSel = null;   // the id of the Lodestone chosen
+  const tvCanvas = document.createElement('canvas'); tvCanvas.width = 768; tvCanvas.height = 384;
+  function renderTravel(p, here) {
+    const w = game.world, view = $('travelView'), found = w.lodestones.filter(l => game.found.has(l.id));
+    if (!found.some(l => l.id === travelSel)) travelSel = here ? here.id : found[0] && found[0].id;
+    const sel = w.lodestones.find(l => l.id === travelSel) || here, band = l => w.deep ? w.bandAt(l.y) : 0, B = sel ? band(sel) : 0;
+    // the map of the chosen stone's band (as the Map page draws it)
+    const W = tvCanvas.width, H = tvCanvas.height, top = w.deep ? w.bandTop(B) : 0, bot = w.deep ? top + KData.deep.band : w.h;
+    // framed on what has been explored in it (a margin round it), never closer than a cell a pixel
+    let ax = 1e9, ay = 1e9, bx = -1e9, by = -1e9;
+    for (let cy = Math.floor(top / 32); cy < Math.ceil(bot / 32); cy++) for (let cx = 0; cx < w.cw; cx++) if (w.explored[cy * w.cw + cx]) { ax = Math.min(ax, cx * 32); bx = Math.max(bx, cx * 32 + 32); ay = Math.min(ay, cy * 32); by = Math.max(by, cy * 32 + 32); }
+    for (const l of found) if (band(l) === B) { ax = Math.min(ax, l.x); bx = Math.max(bx, l.x); ay = Math.min(ay, l.y); by = Math.max(by, l.y); }
+    if (ax > bx) { ax = 0; bx = w.w; ay = top; by = bot; }
+    const mg = 120, s = Math.max(0.6, (bx - ax + 2 * mg) / W, (by - ay + 2 * mg) / H), x0 = (ax + bx) / 2 - W * s / 2, y0 = (ay + by) / 2 - H * s / 2;
+    const ctx = tvCanvas.getContext('2d'), img = ctx.createImageData(W, H), buf = new Uint32Array(img.data.buffer); paintMap(buf, W, H, x0, y0, s);
+    const dark = pk(8, 6, 12) >>> 0; for (let i = 0; i < buf.length; i++) if (buf[i] === dark) buf[i] = 0;   // (what is not yet explored is left clear, over the panel)
+    ctx.putImageData(img, 0, 0);
+    const unfound = w.lodestones.length - found.length;
+    let html = `<div class="tv"><div class="tv-map"><div class="tv-frame"><img id="tvImg" alt="The explored ${w.deep ? 'band' : 'cave'}">`;
+    for (const l of found) { if (band(l) !== B) continue;
+      html += `<button type="button" class="tv-mark${l.id === travelSel ? ' sel' : ''}${here && here.id === l.id ? ' here' : ''}" data-stone="${l.id}" style="left:${(100 * (l.x - x0) / s / W).toFixed(2)}%;top:${(100 * (l.y - 4 - y0) / s / H).toFixed(2)}%" aria-label="${l.hub ? 'The hub' : l.region}, level ${l.level}"><i></i></button>`; }
+    html += `</div><p class="tv-cap">${w.deep ? KData.acts[B].name : 'The cave'} · ${found.filter(l => band(l) === B).length} Lodestone${found.filter(l => band(l) === B).length === 1 ? '' : 's'} found here</p></div><aside class="tv-side"><div class="tv-list">`;
+    const bands = w.deep ? [0, 1, 2] : [0];
+    for (const b of bands) {
+      const list = found.filter(l => band(l) === b); if (!list.length) continue;
+      if (w.deep) html += `<p class="tv-band">${KData.acts[b].name}</p>`;
+      for (const l of list) {
+        const biome = w.biomes.find(x => x.name === l.region), isHere = here && here.id === l.id, d = here ? Math.round(Math.hypot(l.x - here.x, l.y - here.y)) : 0;
+        html += `<button type="button" class="tv-row${l.id === travelSel ? ' sel' : ''}" data-stone="${l.id}" style="--c:${biome ? rgb(biome.strata[0]) : '#b79cff'}"><b>${l.hub ? 'The hub' : l.region}</b><span>Level ${l.level}</span><small>${isHere ? 'You are here' : d + ' away'}</small></button>`;
+      }
+    }
+    html += `</div><footer class="tv-foot"><p class="note" id="travelNote">${unfound ? `${unfound} more Lodestone${unfound === 1 ? '' : 's'} somewhere in the cave.` : 'You have found every Lodestone.'}</p>`;
+    const isHere = sel && here && sel.id === here.id;
+    html += `<button type="button" class="btn primary tv-go" data-go ${!sel || isHere ? 'disabled' : ''}>${!sel ? 'Travel' : isHere ? 'You are here' : `Travel to ${sel.hub ? 'the hub' : sel.region}`}</button></footer></aside></div>`;
+    view.innerHTML = html;
+    $('tvImg').src = tvCanvas.toDataURL();
+    const choose = id => { travelSel = +id; renderTravel(p, here); const f = view.querySelector(document.body.dataset.device === 'pad' ? '[data-go]' : `.tv-row[data-stone="${id}"]`); if (f && document.body.dataset.device === 'pad') f.focus({ preventScroll: true }); };
+    view.querySelectorAll('[data-stone]').forEach(b => b.addEventListener('click', () => { if (+b.dataset.stone === travelSel && !(here && here.id === travelSel)) { act('travel', travelSel); save(true); resume(); return; } choose(b.dataset.stone); }));
+    view.querySelector('[data-go]').addEventListener('click', () => { if (!sel || isHere) return; act('travel', sel.id); save(true); resume(); });
   }
   for (const t of document.querySelectorAll('.rest-tab')) t.addEventListener('click', () => { restTab = t.dataset.tab; buildRest(); });
   // v0.82: on a touch screen, a swipe left or right across a menu moves to the next or previous tab
