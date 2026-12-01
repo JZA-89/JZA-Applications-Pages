@@ -1297,6 +1297,12 @@ const KWorld = (() => {
             if (t >= 220) continue;
             const xa = wx, xb = wx + side * (2 * S + IW), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = fy - IH - S, y1 = fy + S - 1;
             if (!clearOf((x0 + x1) / 2, (y0 + y1) / 2) || !solidBox(x0, y0, x1, y1)) continue;
+            if (K.door !== K.wall) {   // (v1.52, review: Blink enters a pane only from ground at its own floor, so a pane without it gets a ledge (a rune or thorn door is reached by lifting up to it); and no pool beside a door)
+              let ok = 0, wet = false; for (let k = 1; k <= 12; k++) { const x = xa - side * k, q = mat[fy * w + x]; if (SOLID[q] && this.floorBelow(x, fy - 8) >= fy - 2) ok++; }
+              for (let yy = fy - IH - 4; yy <= fy; yy++) for (let k = 1; k <= 16; k++) if (STATE[mat[yy * w + xa - side * k]] === ST.liquid) wet = true;
+              if (wet) continue;
+              if (ok < 12 && K.door === M.PANE) for (let k = 1; k <= 12; k++) { const x = xa - side * k; for (let yy = fy; yy < fy + 3; yy++) if (!SOLID[mat[yy * w + x]] && !FIXED[mat[yy * w + x]]) mat[yy * w + x] = M.ROCK; for (let yy = fy - IH; yy < fy; yy++) if (SOLID[mat[yy * w + x]] && !FIXED[mat[yy * w + x]]) mat[yy * w + x] = M.EMPTY; }   // (a pane with no ground at its floor gets a ledge of stone before it to blink from)
+            }
             for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) mat[yy * w + xx] = K.wall;
             if (kind === 'hardstone') { for (let yy = y0; yy <= y1; yy++) { let xx = xa - side, k = 0; while (k++ < 14 && SOLID[mat[yy * w + xx]] && !FIXED[mat[yy * w + xx]]) { mat[yy * w + xx] = M.HARDSTONE; xx -= side; } } }   // the seal shows on the chamber's side
             else for (let yy = fy - IH; yy < fy; yy++) { let xx = xa - side, k = 0; while (k++ < 14 && SOLID[mat[yy * w + xx]] && !FIXED[mat[yy * w + xx]]) { mat[yy * w + xx] = M.EMPTY; xx -= side; } }   // (a door: the chamber's wall is cut back to it, so it shows)
@@ -1793,7 +1799,8 @@ const KWorld = (() => {
         // the room: an arch 98 either side and 66 high over a level floor 8 deep
         for (let y = fy - 70; y < fy; y++) for (let x = hx - 100; x <= hx + 100; x++) { const ex = (x - hx) / 98, ey = (y - (fy - 4)) / 66; if (ex * ex + ey * ey < 1 && !FIXED[at(x, y)]) put(x, y, M.EMPTY); }
         for (let y = fy; y < fy + 8; y++) for (let x = hx - 96; x <= hx + 96; x++) if (!SOLID[at(x, y)] && !FIXED[at(x, y)]) put(x, y, M.DIRT);
-        for (let y = fy - 84; y <= fy + 50; y++) for (let x = hx - 116; x <= hx + 116; x++) if (STATE[at(x, y)] === ST.liquid) put(x, y, M.ROCK);   // (a pool beside it would pour in: it is stone now)
+        const nearC = this.caches.filter(q => Math.abs(q.x - hx) < 132 && q.y > fy - 100 && q.y < fy + 66);
+        for (let y = fy - 84; y <= fy + 50; y++) for (let x = hx - 116; x <= hx + 116; x++) if (STATE[at(x, y)] === ST.liquid) put(x, y, nearC.some(q => Math.abs(q.x - x) < 14 && y > q.y - 20 && y < q.y + 6) ? M.DIRT : M.ROCK);   // (a pool beside it would pour in: it is stone now; earth by a cache, v1.52, review: rock sealed one)
         hm.y = fy;
         // caches and the diggers' remains the room took the ground from are set down on its floor
         const inRoom = q => Math.abs(q.x - hx) < 100 && q.y > fy - 72 && q.y <= fy + 2;

@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.51';
+  const VERSION = 'v1.52';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -553,6 +553,7 @@
       if (!far || (t && !body.contains(t) && dy > 0)) return false; body.scrollBy({ top: dy * h * 0.8 }); return true; };
     // the nearest button in the direction pressed; one in line with this one beats one off to the side
     // down from a tab goes to the first control of that tab, in reading order
+    if (a.dy && body && cur.classList.contains('tab') && ![...body.querySelectorAll('button')].some(shown) && page(null, a.dy)) return;   // (v1.52, review: the Mastery tab before a rank is ready)
     if (a.dy > 0 && cur.classList.contains('tab')) { const f = [...wrap.querySelectorAll('.shell-body button')].filter(shown)[0]; if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); return; } }
     // v1.03: the four places round the golem on the Runestones tab have fixed neighbours (as MORPHOS's ring), since the
     // nearest-button rule sent Left from Core to Head

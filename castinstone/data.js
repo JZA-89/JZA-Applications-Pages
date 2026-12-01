@@ -652,7 +652,7 @@ const KData = (() => {
   const mastery = {
     perRank: 0.08, swapCost: 12,
     needAt: [4, 9, 13, 17, 23],   // the level whose total experience, times `share`, each rank needs
-    share: 0.4,
+    share: 0.22,
     trees: {
       fire: [
         { id: 'kindling', name: 'Kindling', desc: 'Your fire spells set creatures burning.' },
