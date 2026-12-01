@@ -494,11 +494,19 @@ const KData = (() => {
   };
 
   bosses.hollowking = { name: 'The Hollow King', region: 'deep', core: 'Hollow crown',
-    desc: 'Hangs in the air over its lake. A fan of shards, a pull that ends in a blast, and lightning that falls where a light marks the ground. Lightning hurts it most.',
+    desc: 'Hangs in the air of his hall. While any of his lamps burns, nothing touches him. A fan of shards, a pull that ends in a blast, and lightning that falls where a light marks the ground. Lightning hurts it most.',
     hp: 1100, attack: 15, defence: 15, perLevel: { hp: 0.3, attack: 2, defence: 1 }, rageAt: 0.5, reset: 8, xpMul: 18, shardsMul: 50,
     speed: 70, fanWind: 0.7, fanSpread: 0.2, fanPower: 16, fanSpeed: 200, wellTime: 2.2, pull: 260, blast: 62, blastPower: 34,
     rainWarn: 0.7, rainGap: 0.55, rainCount: 4, rainPower: 22, contact: 20, knock: 200, touchCd: 0.9,
-    affinity: { lightning: 1.4, earth: 0.7 } };
+    affinity: { lightning: 1.4, earth: 0.7 },
+    // v1.39 (plan step 3): in his throne hall (the deep world). While any of the six lamps burns he cannot be hurt; water
+    // puts a lamp out, a hit to its chain (lampHp, a share of his own health) brings it down for good, burning, and he
+    // relights a doused one (kindle: a crackling line, then lightning). With every lamp out the hall is dark: he can be
+    // hurt and his court steps out of the dark (shades, court* ). Below puppetAt the root holds him on strings (stringHp
+    // each, fire x3): held, he takes heldMul; with every string cut he falls to the floor for fallTime and takes fallMul,
+    // then the root takes him up again.
+    hall: { lampHp: 0.08, kindleWind: 1.3, kindleCd: 3.5, courtEvery: 7, courtMax: 3, puppetAt: 0.35, strings: 3, stringHp: 0.06, stringFire: 3, heldMul: 0.25, fallTime: 5, fallMul: 1.5,
+      lines: { wake: 'My last digger. You came back to me.', dark: 'In the dark I can still see what it did to the sky.', puppet: 'It has my strings now. Cut them. Finish what I could not.', fall: 'The cold was never ours. Go down. End it.' } } };
 
   bosses.heartroot = { name: 'The Heartroot', region: 'root', core: 'Heartseed',
     desc: 'The cave\'s own heart, hanging over its lake. Shut, it shrugs off most of what you throw. After each attack it opens for a few seconds: that is when to hit it. Fire hurts it most.',
@@ -547,7 +555,7 @@ const KData = (() => {
   // Past the last act they come round again, eight levels higher each time.
   const acts = [
     { name: 'The Waking Cave', ending: 'The lake goes still. Under it the stone is warm, and it goes down further than anyone dug.', biomes, remix, boss: 'emberwyrm', order: ['warden', 'moth', 'delver'], champions: { warden: 'The Slate Colossus', moth: 'The Lantern Queen', delver: 'Deepjaw' } },
-    { name: 'The Sunless Deep', ending: 'The crown rolls into the black water and does not come up. Something below has stopped holding its breath.', biomes: biomesDeep, boss: 'hollowking', order: ['shade', 'urchin', 'wraith'], champions: { shade: 'The Mirror', urchin: 'The Thousand Spines', wraith: 'The Pale Regent' },
+    { name: 'The Sunless Deep', ending: 'The crown rolls down the steps of the dais and lies still. Something below has stopped holding its breath.', biomes: biomesDeep, boss: 'hollowking', order: ['shade', 'urchin', 'wraith'], champions: { shade: 'The Mirror', urchin: 'The Thousand Spines', wraith: 'The Pale Regent' },
       // nothing of the first cave's crawlers, moths or spitters is left down here; delvers and wardens live in both
       remix: { crawler: [[['shade', 0, 60], ['urchin', 0, 40]], [['urchin', 0, 60], ['shade', 0, 40]], [['shade', 0, 50], ['urchin', 0, 50]]], moth: [[['wraith', 0, 50], ['shade', 0, 25], ['urchin', 0, 25]], [['wraith', 0, 50], ['urchin', 0, 30], ['shade', 0, 20]], [['wraith', 0, 60], ['shade', 0, 20], ['urchin', 0, 20]]], spitter: [[['geode', 0, 100]], [['geode', 0, 100]], [['geode', 0, 100]]] } },
     { name: 'The Root of the World', ending: 'The root lets go. The cave settles, grain by grain, and for the first time since you woke, nothing moves but you.', biomes: biomesRoot, boss: 'heartroot', order: ['boar', 'mender', 'lasher'], champions: { boar: 'The Tusk', mender: 'The Gardener', lasher: 'The Strangler' },

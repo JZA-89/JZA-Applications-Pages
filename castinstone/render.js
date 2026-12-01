@@ -13,7 +13,7 @@ const KRender = (() => {
   const LAMP_ON = { k: [44, 36, 34], y: [255, 214, 130], o: [255, 170, 80] };
   // v1.36: small pictures on the back wall in the diggers' rooms (world.decor kind 'art'): bones, picks, carved
   // markers, a winch. Drawn only where the back wall shows, so ground in front always hides them.
-  const ART_PAL = { w: [214, 204, 178], d: [150, 140, 120], k: [36, 28, 34], s: [156, 158, 170], b: [116, 80, 50], p: [96, 90, 104], c: [42, 38, 48], i: [84, 80, 90], g: [200, 166, 90] };
+  const ART_PAL = { r: [92, 40, 120], w: [214, 204, 178], d: [150, 140, 120], k: [36, 28, 34], s: [156, 158, 170], b: [116, 80, 50], p: [96, 90, 104], c: [42, 38, 48], i: [84, 80, 90], g: [200, 166, 90] };
   const ART = {
     skull: ['.www.', 'wkwkw', 'wwwww', '.wkw.', '.ddd.'],
     bones: ['.w...w...', 'wwddwwwdw', '.dwwwwdw.', '..ddddd..'],
@@ -21,6 +21,7 @@ const KRender = (() => {
     arrowR: ['ppppppppp', 'pppppcppp', 'ppppppcpp', 'pcccccccp', 'ppppppcpp', 'pppppcppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
     arrowL: ['ppppppppp', 'pppcppppp', 'ppcpppppp', 'pcccccccp', 'ppcpppppp', 'pppcppppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
     arrowD: ['ppppppppp', 'ppppcpppp', 'ppppcpppp', 'ppcpcpcpp', 'pppcccppp', 'ppppcpppp', 'ppppppppp', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.', '.p.....p.'],
+    throne: ['.....ggggg.....', '....gpppppg....', '....pprrrpp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '....prrrrrp....', '..ppprrrrrppp..', '..pgpppppppgp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '..pp.......pp..', '.ppp.......ppp.', 'ppppppppppppppp'],
     wheel: ['..iiiii..', '.i..i..i.', 'i...i...i', 'i...i...i', 'iiiigiiii', 'i...i...i', 'i...i...i', '.i..i..i.', '..iiiii..'],
   };
   const STONE = { h: [214, 206, 192], m: [150, 143, 138], d: [96, 90, 94], s: [52, 44, 54], k: [20, 16, 24], g: [122, 172, 150], e: [255, 236, 196] };
@@ -653,6 +654,7 @@ const KRender = (() => {
       this.drawSleepers(game, opt);
       for (const d of game.dummies) this.drawDummy(d);
       for (const e of game.enemies) if (!e.asleep && !e.dead) { if (e.kind === 'crawler') this.drawCrawler(e, game.time); else this.drawEnemy(e, game.time); }
+      this.drawHall(game);   // v1.39: the throne hall's lamps, threads and root strings
       for (const b of game.bosses || []) if (b && !b.dead) this.drawBoss(b, game);
       for (const pl of game.players) this.drawGolem(pl, game.time, opt.reduced);
       if (opt.actors) opt.actors(this);   // the intro's own figures, lit like everything else
@@ -1024,6 +1026,32 @@ const KRender = (() => {
 
     // The Emberwyrm: a chain of basalt plates with glowing cracks, and a head
     // with jaws. Under the magma it shows faintly.
+    // v1.39: the Hollow King's throne hall. Each lamp hangs on its chain from the roof (lit before and during the fight
+    // until put out; dark once he has fallen), a lit lamp sends a faint thread of light to him (they shield him), a
+    // brought-down one lies on the floor, and in the last phase the root's strings run from the roof to his crown.
+    drawHall(game) {
+      const w = game.world; if (!w.lairs) return;
+      const cx = this.cam.x, cy = this.cam.y, VW = V.w, VH = V.h;
+      const line = (x0, y0, x1, y1, r, g, bl, a, wd) => { const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))); for (let k = 0; k <= n; k++) { const x = Math.round(x0 + (x1 - x0) * k / n - cx), y = Math.round(y0 + (y1 - y0) * k / n - cy); if (x < -2 || y < -2 || x > VW + 2 || y > VH + 2) continue; for (let d = 0; d < (wd || 1); d++) this.plot(x + d, y, r, g, bl, a); } };
+      const LAMP = ['.kkk.', 'kyoyk', 'koyok', 'kyoyk', '.kkk.'];
+      for (const L of w.lairs) {
+        if (!L.hall || L.x + L.rx < cx - 40 || L.x - L.rx > cx + VW + 40 || L.hall.floor < cy - 20 || L.hall.floor - 180 > cy + VH) continue;
+        const b = (game.bosses || []).find(q => q && q.lair === L), parts = b && b.parts, t = game.time;
+        const lamps = parts ? parts.filter(q => q.lamp) : L.lamps.map(l => ({ x: l.x, y: l.y + 5, top: l.top, lit: !!b, fallen: false, falling: false, dead: false }));
+        for (const l of lamps) {
+          const ly = l.y - 5;
+          if (!l.fallen && !l.falling) line(l.x, l.top + 1, l.x, ly - 3, 70, 64, 70, 1);   // the chain
+          const lit = l.lit && !l.dead, f = lit ? 0.85 + 0.15 * Math.sin(t * 7 + l.x) : 0;
+          for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = LAMP[j][i]; if (ch === '.') continue; const c = ch === 'k' ? [44, 36, 34] : lit ? (ch === 'y' ? [255, 214, 130] : [255, 170, 80]) : [64, 56, 52]; this.plot(Math.round(l.x - 2 + i - cx), Math.round(ly - 2 + j - cy), c[0], c[1], c[2]); }
+          if (lit) { this.light(l.x, ly, 80, [255, 196, 120], 0.95 * f); if (b && !b.dead && b.engaged) line(l.x, ly, b.x, b.y, 200, 170, 255, 0.18 + 0.1 * Math.sin(t * 5 + l.x)); }
+        }
+        if (b && !b.dead && parts) for (const s of parts) if (s.string && !s.dead && s.top != null) {
+          for (let k = 0; k < 3; k++) line(s.x + Math.sin(t * 2 + s.k + k) * 2 + k - 1, s.top, s.x + k - 1, s.y, 168 - k * 24, 70 - k * 8, 52, 1, 1);
+          for (let y = s.top + 6; y < s.y; y += 9) this.plot(Math.round(s.x + Math.sin(t * 2 + s.k) * 1.5 + 2 - cx), Math.round(y - cy), 196, 110, 70);   // knots
+          this.light(s.x, s.y - s.h / 2, 30, [220, 90, 60], 0.35);
+        }
+      }
+    }
     drawBoss(b, game) {
       if (b.type !== 'emberwyrm') { const y = b.y; b.y = y + b.h / 2; this.drawEnemy(b, game.time); b.y = y; this.light(b.x, y, b.state === 'hover' ? 26 : 40, b.type === 'heartroot' ? [255, 120, 110] : [170, 130, 255], 0.6); return; }
       const w = game.world, cx = this.cam.x, cy = this.cam.y;

@@ -925,6 +925,7 @@ const KWorld = (() => {
       // cache at the end. A cold forge: a brick floor, a furnace with an open side and a broken chimney, a
       // cache inside behind its coal (burn or blast the coal to reach it), and a brick bin heaped with coal.
       this.decor = [];
+      if (this._hallDecor) { this.decor.push(...this._hallDecor); delete this._hallDecor; }   // v1.39: the throne hall's pillars, banners and throne
       const diggable = q => q === M.DIRT || q === M.MOSS || q === M.EARTH || q === M.COAL || q === M.CRYSTAL || q === M.MUD;
       for (const n of nodes) {
         if (n.hub || n.lair || n.arrival || n.rx < 30) continue;
@@ -1300,14 +1301,14 @@ const KWorld = (() => {
           }
           return false;
         };
-        const well = n => {
-          const IW = 12, D = 30, L = 4;
+        const well = (n, small) => {
+          const IW = small ? 10 : 12, D = small ? 24 : 30, L = 4;
           for (let t = 0; t < 10; t++) {
             const px = Math.round(n.x + (R5() - 0.5) * n.rx * 1.2), fy = this.floorBelow(px, Math.round(n.y)); if (fy - n.y > n.ry + 6) continue;
             const x0 = px - IW / 2 - L, x1 = px + IW / 2 + L, y1 = fy + D + L;
             if (n.band < 2 && y1 > this.bandTop(n.band + 1) - KData.deep.floor - 30) continue;
             if (!clearOf(px, fy + D / 2) || !solidBox(x0, fy, x1, y1)) continue;
-            let level = true; for (let xx = x0 - 3; xx <= x1 + 3; xx++) if (Math.abs(this.floorBelow(xx, fy - 10) - fy) > 3) level = false;
+            let level = true; for (let xx = x0 - 3; xx <= x1 + 3; xx++) if (Math.abs(this.floorBelow(xx, fy - 10) - fy) > (small ? 5 : 3)) level = false;
             if (!level) continue;
             for (let yy = fy; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const inside = xx > x0 + L - 1 && xx < x1 - L + 1 && yy < fy + D; const i = yy * w + xx; if (inside) { mat[i] = yy < fy + 2 ? M.EMPTY : M.MAGMA; this.life[i] = yy < fy + 2 ? 0 : 255; } else { mat[i] = M.BEDROCK; this.life[i] = 0; } }
             for (const sx of [x0 - 2, x1 - 1]) for (let xx = sx; xx < sx + 4; xx++) for (let yy = fy - 3; yy < fy; yy++) if (!SOLID[mat[yy * w + xx]]) mat[yy * w + xx] = M.BEDROCK;   // a low kerb either side of the mouth, of the lining's stone (v1.38: brick this small crumbled)
@@ -1329,6 +1330,7 @@ const KWorld = (() => {
           if (vaults < 3) for (const { n } of list.concat(more)) if (vaults < 3 && vault(n, true)) vaults++;   // and last, a smaller vault
           for (const { n } of list) if (wells < 2 && well(n)) wells++;
           if (wells < 2) for (const { n } of more) if (wells < 2 && well(n)) wells++;
+          if (wells < 2) for (const { n } of list.concat(more)) if (wells < 2 && well(n, true)) wells++;   // and last, a smaller well (v1.39: the hall moved the rooms, and two worlds lost their first band's wells)
         }
         // a creature's home the stone or magma now covers is dropped (only those: one beside a vault, in the open, stays)
         const inBox = (x, y) => boxes.some(B => x >= B[0] - 4 && x <= B[2] + 4 && y >= B[1] - 4 && y <= B[3] + 4), covered = (x, y) => { const q = this.get(Math.round(x), Math.round(y) - 3); return q === M.HARDSTONE || q === M.BEDROCK || q === M.MAGMA; };
@@ -1554,6 +1556,44 @@ const KWorld = (() => {
       return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: Math.floor(n.y + n.ry * 0.15), level: this.levelAt(n.x, n.y), boss };
           }
 
+    // v1.39 (plan step 3): the Hollow King's throne hall, in place of a lake. A long brick hall the diggers built for
+    // him, the size of any arena: a paved floor (L.surface), a vaulted roof, brick stairs up to the doors at both ends
+    // (the gate's passage leaves at the stairs' top), a dais of three steps in the middle with his throne on it, pillars
+    // and banners behind, and six lamps hanging on chains (their places in L.lamps; whether each burns is the fight's).
+    buildThroneHall(n, s) {
+      const { w } = this, mat = this.mat;
+      n.lair = true; n.rx = Math.max(n.rx, 185); n.ry = Math.max(n.ry, 82);
+      n.x = Math.max(n.rx + 30, Math.min(w - n.rx - 30, n.x)); n.y = Math.max(n.ry + 40, Math.min(this.h - n.ry * 2 - 30, n.y));
+      const cx = Math.round(n.x), half = Math.round(n.rx * 0.97), floor = Math.round(n.y + n.ry * 0.6), x0 = cx - half, x1 = cx + half;
+      const roof = x => { const f = (x - cx) / half; return Math.round(floor - 112 - 40 * Math.sqrt(Math.max(0, 1 - f * f))); };
+      // where the tunnels (dug before the arenas) cross the hall's outer brickwork: kept open as doorways
+      const doors = [];
+      for (let x = x0; x <= x1; x++) for (let y = roof(x) - 3; y < roof(x); y++) if (mat[y * w + x] === M.EMPTY) doors.push(y * w + x);
+      for (let y = roof(x0) - 3; y < floor; y++) for (let k = 1; k <= 3; k++) for (const x of [x0 - k, x1 + k]) if (mat[y * w + x] === M.EMPTY) doors.push(y * w + x);
+      for (let x = x0; x <= x1; x++) {
+        for (let y = roof(x); y < floor; y++) { const i = y * w + x; mat[i] = M.EMPTY; this.life[i] = 0; }
+        for (let y = floor; y < floor + 4; y++) mat[y * w + x] = M.BRICK;                                  // the paving
+        for (let y = roof(x) - 3; y < roof(x); y++) mat[y * w + x] = M.BRICK;                            // the vault's courses
+      }
+      for (let y = roof(x0) - 3; y < floor; y++) for (let k = 1; k <= 3; k++) { mat[y * w + x0 - k] = M.BRICK; mat[y * w + x1 + k] = M.BRICK; }   // the end walls
+      for (const i of doors) mat[i] = M.EMPTY;
+      // stairs up to the doors at both ends: three steps of six, the top level with the gate's sill (surface - 18)
+      for (const side of [-1, 1]) for (let st = 0; st < 3; st++) {
+        const hgt = 18 - st * 6;
+        for (let k = 0; k < 11; k++) { const x = side < 0 ? x0 + st * 11 + k : x1 - st * 11 - k; for (let y = floor - hgt; y < floor; y++) mat[y * w + x] = M.BRICK; }
+      }
+      // the dais: three steps, 46, 32 and 18 wide, each three high
+      for (let st = 0; st < 3; st++) { const hw = 23 - st * 7; for (let x = cx - hw; x <= cx + hw; x++) for (let y = floor - 3 * (st + 1); y < floor - 3 * st; y++) mat[y * w + x] = M.BRICK; }
+      const deco = this._hallDecor = this._hallDecor || [];   // (added to `decor` after the cave's own works, which start that list afresh)
+      deco.push({ kind: 'art', name: 'throne', x: cx - 7, y: floor - 9 - 22 });
+      for (let x = x0 + 46; x < x1 - 40; x += 46) if (Math.abs(x - cx) > 30) deco.push({ kind: 'column', x: x - 3, y0: roof(x) + 1, y1: floor - 1, w: 7, cap: true });
+      for (let x = x0 + 69; x < x1 - 40; x += 92) if (Math.abs(x - cx) > 30) deco.push({ kind: 'banner', x: x - 3, y0: roof(x) + 2, len: 30 + ((x * 7) % 11), seed: x, col: [92, 40, 120] });
+      // a lamp never hangs under a doorway in the roof: moved along until there is roof over it
+      const roofed = x => SOLID[mat[(roof(x) - 1) * w + x]] && SOLID[mat[(roof(x) - 2) * w + x]];
+      const lamps = [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75].map(f => { let x = Math.round(cx + f * half); for (let d = 0; d < 40 && !roofed(x); d++) x += f < 0 ? -1 : 1; return { x, top: roof(x), y: floor - 72 - Math.round(Math.abs(f) * 14) }; });
+      return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'hollowking', hall: { x0, x1, floor, roofMid: roof(cx) }, lamps };
+    }
+
     // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------
     // Lodestones, eight a band: band 1's first is the waking hall's; then where each band is entered, one by each arena's
     // door, and the rest along the main ways and through the band, 250 apart, never near the arena or the floor.
@@ -1723,7 +1763,7 @@ const KWorld = (() => {
       }
       for (const n of nodes) { n.dist = Math.hypot(n.x - hub.x, n.y - hub.y); n.biome = this.regionAt(n.x, n.y, s); }
       // the arenas: a lair each, at the size the fights were tuned in
-      this.lairs = this.lairs.map(n => Object.assign(this.buildLair(n, s, KData.acts[n.band].boss), { band: n.band }));
+      this.lairs = this.lairs.map(n => Object.assign(KData.acts[n.band].boss === 'hollowking' ? this.buildThroneHall(n, s) : this.buildLair(n, s, KData.acts[n.band].boss), { band: n.band }));   // v1.39: the Hollow King in his throne hall
       this.lair = this.lairs[0];
       return { hub, nodes, edges, lairNode: null };
     }
@@ -1782,7 +1822,8 @@ const KWorld = (() => {
       // it is open (so nothing reaches the lake from beneath); the ledges inside and the ways in above the lake stay
       for (const L of this.lairs) {
         const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S - 2), x1 = Math.ceil(L.x + L.rx * 1.2 + S + 2), y0 = Math.floor(L.y - L.ry * 1.2 - S - 2), y1 = Math.ceil(L.y + L.ry * 1.9 + S + 2);
-        const inside = (x, y) => { const ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry, bex = (x - L.x) / (L.rx * 0.9), bey = (y - (L.y + L.ry * 0.8)) / (L.ry * 0.9); return ex * ex + ey * ey < 1.12 || bex * bex + bey * bey < 1.05; };
+        const inside = L.hall ? (x, y) => x >= L.hall.x0 - 4 && x <= L.hall.x1 + 4 && y >= L.hall.floor - 160 && y < L.hall.floor + 4   // v1.39: the throne hall's own box (its paving and walls included)
+          : (x, y) => { const ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry, bex = (x - L.x) / (L.rx * 0.9), bey = (y - (L.y + L.ry * 0.8)) / (L.ry * 0.9); return ex * ex + ey * ey < 1.12 || bex * bex + bey * bey < 1.05; };
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, core = new Uint8Array(bw * bh), near = new Uint8Array(bw * bh);
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (inside(x, y) && (mat[i] === M.EMPTY || permMagma(i))) core[(y - y0) * bw + x - x0] = 1; }
         // grow the hall's open space outwards by `shell` cells, with a ragged edge
@@ -1793,7 +1834,7 @@ const KWorld = (() => {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || !near[(y - y0) * bw + x - x0]) continue;
           const i = y * w + x, m = mat[i];
-          if (permMagma(i)) continue;
+          if (permMagma(i) || (L.hall && m === M.BRICK)) continue;   // (v1.39: the hall's brickwork stays brick)
           if (y >= L.surface - 1) { if (!inside(x, y) || m === M.ROCK) set(x, y, M.BEDROCK); continue; }
           if (!inside(x, y) && SOLID[m]) set(x, y, M.BEDROCK);
         }
