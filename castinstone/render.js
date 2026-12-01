@@ -1226,7 +1226,7 @@ const KRender = (() => {
         } else if (d.kind === 'chain') {
           // v1.42: a forge chain hanging from the roof, links of two greys, a hook at its end
           const sx = d.x - cx; if (sx < -3 || sx > VW + 3 || d.y1 < cy || d.y0 > cy + VH) continue;
-          for (let y = Math.max(d.y0, cy); y <= Math.min(d.y1, cy + VH - 1); y++) { const vy = y - cy, link = ((y - d.y0) >> 1) & 1, o = vy * VW + sx; if (sx >= 0 && sx < VW && kind[o] === 2) buf[o] = link ? pack(96, 92, 100) : pack(64, 60, 68); if (link && sx + 1 < VW && kind[o + 1] === 2) buf[o + 1] = pack(52, 48, 56); }
+          for (let y = Math.max(d.y0, cy); y <= Math.min(d.y1, cy + VH - 1); y++) { const vy = y - cy, link = ((y - d.y0) >> 1) & 1, o = vy * VW + sx; if (sx >= 0 && sx < VW && kind[o] === 2) buf[o] = link ? pack(96, 92, 100) : pack(64, 60, 68); if (link && sx + 1 >= 0 && sx + 1 < VW && kind[o + 1] === 2) buf[o + 1] = pack(52, 48, 56); }
           for (const [dx, dy] of [[0, 1], [1, 2], [2, 1], [2, 0]]) { const vx = sx + dx, vy = d.y1 + dy - cy, o = vy * VW + vx; if (vx >= 0 && vy >= 0 && vx < VW && vy < VH && kind[o] === 2) buf[o] = pack(110, 104, 112); }
         } else if (d.kind === 'vine') {
           // v1.41: a root running down the Heart Chamber's back wall, wavering, darker at its edges
@@ -1237,7 +1237,7 @@ const KRender = (() => {
           }
         } else if (d.kind === 'art') {
           const A = ART[d.name]; if (!A) continue;
-          const sx = d.x - cx, sy = d.y - cy; if (sx < -12 || sy < -18 || sx > VW || sy > VH) continue;
+          const sx = d.x - cx, sy = d.y - cy; if (sx < -A[0].length || sy < -A.length || sx > VW || sy > VH) continue;
           for (let j = 0; j < A.length; j++) for (let i = 0; i < A[j].length; i++) {
             const ch = A[j][i]; if (ch === '.') continue;
             const vx = sx + i, vy = sy + j; if (vx < 0 || vy < 0 || vx >= VW || vy >= VH) continue;

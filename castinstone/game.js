@@ -836,7 +836,7 @@ const KGame = (() => {
         b.awayT += DT;
         if (b.engaged && b.awayT > B.reset) {
           // calm again: heals, and returns to the deepest magma in its lair
-          b.engaged = false; b.raged = false; b.hp = b.maxHp; b.state = 'swim'; b.stranded = false;
+          b.engaged = false; b.raged = false; b.hp = b.maxHp; b.state = 'swim'; b.stranded = false; b.bellows = b.overflow = false; b.riseN = b.meltT = b.furnT = b.riseT = b.furnN = 0;   // (v1.44, review: the forge's phases too)
           if (w.get(Math.round(b.x), Math.round(b.y - 6)) !== M.MAGMA) {
             let best = null;
             for (let x = Math.floor(L.x - L.rx); x <= L.x + L.rx && !best; x += 3) for (let y = Math.floor(L.y + L.ry * 1.6); y > L.surface; y -= 2) if (w.get(x, y) === M.MAGMA && w.get(x, y - 6) === M.MAGMA) { best = { x, y }; break; }
@@ -870,7 +870,7 @@ const KGame = (() => {
         for (let x = Math.floor(L.x - L.rx * 1.1); x <= L.x + L.rx * 1.1; x++) {
           const top = this.lakeTop(x);
           if (top == null) continue;
-          for (let k = 1; k <= B.rise; k++) if (w.get(x, top - k) === M.EMPTY) { w.set(x, top - k, M.MAGMA); w.life[(top - k) * w.w + x] = 255; }
+          for (let k = 1; k <= B.rise; k++) if (w.get(x, top - k) === M.EMPTY && !(L.forge && top - k < L.surface - 6 - KData.deep.gate.above + 4)) { w.set(x, top - k, M.MAGMA); w.life[(top - k) * w.w + x] = 255; }
         }
         this.events.push({ type: 'toast', kind: 'big', text: 'The magma lake rises' });
         this.sfx('bigboom', b.x, b.y, 1.3);
@@ -1008,12 +1008,12 @@ const KGame = (() => {
             b.meltT = 0; let melted = 0;
             // the lake's top rows, from a place along it chosen afresh each time, so the melting moves about
             const span = x1 - x0 + 1, start = (this.rand() * span) | 0, rows = 18 + (b.riseN || 0);
-            for (let k = 0; k < span && melted < F.meltCells; k++) { const x = x0 + (start + k) % span; for (let y = L.surface - 3 - (b.riseN || 0); y < L.surface + rows && melted < F.meltCells; y++) {
+            for (let k = 0; k < span && melted < F.meltCells; k++) { const x = x0 + (start + k) % span; for (let y = L.surface - 3 - B.rise - F.riseMax; y < L.surface + rows && melted < F.meltCells; y++) {   /* (v1.44, review: from as high as the lake can ever rise; it missed the rage rise's rows) */
               if (w.get(x, y) === M.DIRT && (w.get(x, y + 1) === M.MAGMA || w.get(x - 1, y) === M.MAGMA || w.get(x + 1, y) === M.MAGMA)) { w.set(x, y, M.MAGMA); w.life[y * w.w + x] = 255; melted++; }
             } }
           }
           b.furnT = (b.furnT || 0) + DT;
-          if (b.furnT >= F.furnaceEvery && L.forge.mouths.length) {
+          if (p && b.furnT >= F.furnaceEvery && L.forge.mouths.length) {   // (v1.44, review: never at nobody: it threw when the golem died or left)
             b.furnT = 0;
             const mo = L.forge.mouths[(b.furnN = (b.furnN || 0) + 1) % L.forge.mouths.length], lob = this.lobAt(mo.x, mo.y, p.x + (this.rand() - 0.5) * 20, p.y - 6, 240, 380);
             this.projectiles.push({ kind: 'blob', sp: { power: B.globPower, count: B.glob, mat: 'MAGMA' }, key: 'earth+fire', owner: b, x: mo.x, y: mo.y, vx: lob.vx, vy: lob.vy, g: 380, age: 0 });
@@ -1025,7 +1025,8 @@ const KGame = (() => {
           b.riseT = (b.riseT || 0) + DT;
           if (b.riseT >= F.riseEvery) {
             b.riseT = 0; b.riseN = (b.riseN || 0) + 1;
-            for (let x = x0; x <= x1; x++) { const top = this.lakeTop(x); if (top == null || top < L.surface - B.rise - b.riseN - 3) continue; if (w.get(x, top - 1) === M.EMPTY) { w.set(x, top - 1, M.MAGMA); w.life[(top - 1) * w.w + x] = 255; } }
+            const cap = L.surface - 6 - KData.deep.gate.above + 4;   // v1.44 (review): never within 4 rows of the gate passage's sill, or the lake poured down the way to the next band
+            for (let x = x0; x <= x1; x++) { const top = this.lakeTop(x); if (top == null || top < L.surface - B.rise - b.riseN - 3 || top - 1 < cap) continue; if (w.get(x, top - 1) === M.EMPTY) { w.set(x, top - 1, M.MAGMA); w.life[(top - 1) * w.w + x] = 255; } }
             this.shake = Math.max(this.shake, 2);
           }
         }

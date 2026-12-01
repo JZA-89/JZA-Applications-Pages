@@ -1629,10 +1629,18 @@ const KWorld = (() => {
     // in the fight) and an anvil on the middle ledge. Built only of brick and water on the lake's own outline.
     buildForge(L, s) {
       const { w } = this, mat = this.mat, cisterns = [], mouths = [];
-      const ceilAt = x => { let y = Math.round(L.y - L.ry * 0.5); while (y > L.y - L.ry * 1.6 && !SOLID[mat[y * w + x]]) y--; return y; };
-      for (const f of [-0.56, 0.2, 0.56]) {
-        const x = Math.round(L.x + f * L.rx), cy = ceilAt(x);
-        if (cy <= L.y - L.ry * 1.6 + 1) continue;
+      const ceilAt = x => { let y = Math.round(L.y - L.ry * 0.84); while (y > L.y - L.ry * 1.6 && !SOLID[mat[y * w + x]]) y--; return y; };   // (v1.44: from above the highest ledge, which it took for the roof)
+      for (const f0 of [-0.56, 0.2, 0.56]) {
+        // a real roof over the whole cistern (v1.44, review: one column could be the entrance tunnel going up): the lowest
+        // of its two ends and middle, each within 12 of the lake hall's own outline there; moved along until one is found
+        let x = 0, cy = 0;
+        for (const df of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.25, -0.25]) {
+          const f = f0 + df, xx = Math.round(L.x + f * L.rx), line = L.y - L.ry * Math.sqrt(Math.max(0, 1 - f * f));
+          const c3 = [ceilAt(xx - 11), ceilAt(xx), ceilAt(xx + 11)];
+          if (c3.some(c => Math.abs(c - line) > 18 || c <= L.y - L.ry * 1.6 + 1) || Math.max(...c3) - Math.min(...c3) > 10) continue;
+          x = xx; cy = Math.max(...c3); break;
+        }
+        if (!cy) continue;
         for (let yy = cy - 2; yy <= cy + 9; yy++) for (let xx = x - 11; xx <= x + 11; xx++) {
           const wall = Math.abs(xx - x) >= 10 || yy >= cy + 8 || yy <= cy;
           mat[yy * w + xx] = wall ? M.BRICK : M.WATER; this.life[yy * w + xx] = 0;
@@ -1641,7 +1649,7 @@ const KWorld = (() => {
       }
       const deco = this._hallDecor = this._hallDecor || [];
       for (const f of [-0.85, -0.3, 0.38, 0.86]) { const x = Math.round(L.x + f * L.rx), cy = ceilAt(x); deco.push({ kind: 'chain', x, y0: cy + 1, y1: cy + 18 + ((x * 13) % 19) }); }
-      for (const side of [-1, 1]) { const x = Math.round(L.x + side * L.rx * 0.93); mouths.push({ x, y: L.surface - 12 }); deco.push({ kind: 'art', name: 'furnace', x: x - 8, y: L.surface - 24 }); }
+      for (const side of [-1, 1]) { const x = Math.round(L.x + side * L.rx * 0.93); mouths.push({ x, y: L.surface - 6 }); deco.push({ kind: 'art', name: 'furnace', x: x - 8, y: L.surface - 12 }); }   // (v1.44, review: on the lake's edge, below the gate's doorway)
       const ax = Math.round(L.x); let ay = Math.round(L.y - L.ry * 0.25) - 4; while (ay < L.surface && !SOLID[mat[(ay + 1) * w + ax]]) ay++;
       deco.push({ kind: 'art', name: 'anvil', x: ax - 6, y: ay - 5 });
       return { cisterns, mouths };
@@ -1930,7 +1938,7 @@ const KWorld = (() => {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || !near[(y - y0) * bw + x - x0]) continue;
           const i = y * w + x, m = mat[i];
-          if (permMagma(i) || (L.hall && m === M.BRICK) || (L.chamber && (m === M.WOOD || m === M.ROCK) && inside(x, y))) continue;   // (v1.39: the hall's brickwork stays brick)
+          if (permMagma(i) || ((L.hall || L.forge) && m === M.BRICK) || (L.chamber && (m === M.WOOD || m === M.ROCK) && inside(x, y))) continue;   // (v1.39: the hall's brickwork stays brick)
           if (y >= L.surface - 1) { if (!inside(x, y) || m === M.ROCK) set(x, y, M.BEDROCK); continue; }
           if (!inside(x, y) && SOLID[m]) set(x, y, M.BEDROCK);
         }
