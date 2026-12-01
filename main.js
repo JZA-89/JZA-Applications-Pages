@@ -2283,428 +2283,403 @@
   })();
 
   /* ------------------------------------------------------------------
-     14. Cast in Stone cave — the golem exploring and fighting on its own.
-         A strip of falling-sand cave three screens long, in the game's
-         look as of v1.08 (the Rose Hollows' strata with a pale crust on
-         open faces, faceted slate, a back wall with far pillars, lichen and
-         roots, a Lodestone, lanterns and crystal, and the game's lighting:
-         dark but for what the golem, lamps, crystal and flames throw),
-         loose earth, water and steam, with the game's
-         Brute golem (sprite rows from castinstone/data.js) and three of
-         its creatures (crawler, glowmoth, shard slinger). Nothing is on
-         a timer: the golem decides what to do from what is in front of
-         it. Nothing happens through a wall: the golem fights only what it
-         can see, creatures wake only on seeing it, and a moth is stopped
-         by earth like anything else. It walks; jumps a step; bores a thick wall with a Stone spear
-         and digs through the rest by walking, as in the game; flies over
-         water on an Earth spray; and when a creature is near it types
-         the recipe that creature is weak to and fights: Fireball for a
-         crawler, Bolt for a moth, the special spell Geyser for a slinger.
-         The creatures fight back (a lunge after a wind-up, a swoop, a
-         thrown shard) and the golem can be hurt. At the end of the strip
-         it fades and a new cave begins. The sockets and the plate under
-         the cave show what it is typing. If the game's look, these
-         spells or these creatures change, update this. Reduced motion
-         draws one still frame from the first fight; offscreen it pauses.
+     14. Cast in Stone — the real game, played by the page.
+         Nothing here imitates the game: when the chapter comes near, the
+         page loads the game's own engine and renderer from castinstone/
+         (dmath, data, recipe, world, game, render: the same files the
+         game runs, so the demo always looks and plays like the current
+         version), builds a short cave of its own (the Rose Hollows, with
+         lamps, a pool and a rock wall), and a pilot plays it: it presses
+         the game's own buttons each step (move, jump, type an element,
+         cast, burst) through game.step(), as a player would.
+         The pilot fights waves of the game's creatures with what suits
+         the moment: Haste at the start, the plain shot each creature is
+         weakest to (Fireball, Bolt, Water jet, Boulder), and special
+         spells for groups and big targets (Chain lightning, Meteor,
+         Firewall, Geyser, Thunderstorm, Inferno when crowded, Cataclysm,
+         Judgement on an elite), and Phase to step through the rock wall.
+         The golem has more mana than a new one (so the specials come
+         quickly) and is never broken (its health stops at a third). The
+         sockets and the plate under the cave show what it types and casts.
+         At the end of the cave it fades and a new cave begins.
+         If the game's files ever fail to load or throw, the slab shows the
+         game's icon instead and nothing else runs. Offscreen it pauses;
+         reduced motion draws one still frame, a special spell in the air.
      ------------------------------------------------------------------ */
   (function () {
-  var csCanvas = document.getElementById("cs-cave");
-  var csSlab = document.getElementById("cs-slab");
-  if (csCanvas && csSlab && csCanvas.getContext) {
-    var W = 192, H = 120, WW = 576, ctx = csCanvas.getContext("2d");
-    var img = ctx.createImageData(W, H), buf = new Uint32Array(img.data.buffer);
-    var pk = function (r, g, b) { return (255 << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255); };
-    var hash = function (x, y) { var n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
-    var EMPTY = 0, DIRT = 1, ROCK = 2, EARTH = 3, WATER = 4, STEAM = 5;
-    var EL = { fire: "#ff7a2f", water: "#3fa9ff", earth: "#c89a4a", lightning: "#fff27a" };
-    var ELRGB = { fire: [255, 122, 47], water: [63, 169, 255], earth: [200, 154, 74], lightning: [255, 242, 122] };
-    var STONE = { h: [214, 206, 192], m: [150, 143, 138], d: [96, 90, 94], s: [52, 44, 54], k: [20, 16, 24], g: [122, 172, 150], e: [255, 236, 196] };
-    var GOLEM = ["...kkkkk.kkk.kkkkk...", "..khhgghkhhhkhhhghk..", ".khhhmmshhmmshhhmmhk.", ".khmmmmshLmRshmmmmdk.", ".ksmmddssmddsmmmddsk.", "khsssssssssssssssshhk", "khhhhhshhhhhhshhhhmdk", "khmmmmshhhmcmshmmmmdk", "kdmmddshmmcmmssmmdddk",
-      ".ksssshmmmmcmmsssssk.", ".khhhsmmmmcmmdshhhhk.", "khhmmssmmmddddshhmmhk", "khmmmsssssdsssshmmmdk", "kdmddshhhsshhhsmmdddk", ".kdddshmmdkdmmsddddk.", "..kkkkmmdk.kmddkkkk..", ".....kdddk.kdddk....."];
-    /* the game's sprites as they are now (render.js: CRAWLER and its two leg rows, and the v0.81 glowmoth and shard slinger) */
-    var CRAWL = ["....kkkkkk.....", "..kkhhhhhhkk...", ".khhmmsmmsmhkk.", "khmmmsmmmsmmhek", "kmmmmsmmmsmmmek", "kddddsdddsddddk", ".kdddddddddddk."];
-    var ART = {
-      crawler: [CRAWL.concat([".d.d..d.d..d.d."]), CRAWL.concat(["..d.d..d.d..d.d"])],
-      moth: [[".kk.......kk.", "kwwk.k.k.kwwk", "kwvwk.k.kwvwk", "kwwvwkbkwvwwk", ".kwwwkbekwwk.", "..kwvkbbkvwk.", "...kk.kk.kk.."],
-             [".............", "....k...k....", ".....kbk.....", ".kkkkbekkkkk.", "kwvwwkbkwwvwk", "kwwvwkbkwvwwk", ".kkkk.k.kkkk."]],
-      slinger: [["........kk.", "...kkk.kppk", "..khhmk.kpk", "..kmhek.kk.", "..kkmkkkmk.", ".kmhmmmmk..", ".kmmmmmdk..", ".kmmmmmdk..", "..kmmmdk...", "..kdkkdk...", "..kdk.kdk..", ".kkk..kkk.."]]
-    };
-    var COL = {
-      crawler: { k: [14, 10, 20], h: [154, 144, 174], m: [108, 100, 128], d: [72, 64, 88], s: [50, 42, 62], e: [255, 70, 160] },
-      moth: { w: [222, 196, 244], v: [170, 140, 200], k: [40, 30, 50], b: [124, 104, 146], e: [255, 70, 160] },
-      slinger: { k: [26, 20, 18], m: [150, 120, 96], h: [196, 166, 132], d: [100, 78, 66], p: [168, 160, 150], e: [255, 70, 160] }
-    };
-    /* the Rose Hollows' colours (data.js biomes[0]) and the game's slate */
-    var STRATA = [[124, 76, 92], [142, 92, 96], [104, 64, 90], [160, 114, 104], [92, 58, 84], [132, 84, 100]], CRUST = [200, 150, 118], BGC = [30, 22, 46];
-    var BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-    var em = new Uint8Array(W * H);   /* per pixel: 1 gives its own light (flames, eyes, lamps), 2 is deep in the ground */
-    var decor = [], motes = [];
-    /* what each creature is weak to: the recipe the golem types for it, the spell's name, and how it is cast */
-    var ANSWER = {
-      crawler: { q: ["fire", "fire"], name: "Fireball", kind: "Shot", cast: "fireball", dmg: 34 },
-      moth: { q: ["lightning", "lightning"], name: "Bolt", kind: "Shot", cast: "bolt", dmg: 27 },
-      slinger: { q: ["water", "fire", "water"], name: "Geyser", kind: "Special spell", cast: "geyser", dmg: 60, gold: true }
-    };
-    var HP = { crawler: 100, moth: 78, slinger: 150 };
-    var DIG = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
-    var cells, life, S, run = 0;
-    var sockets = document.getElementById("cs-sockets").children;
-    var elSpell = document.getElementById("cs-spell"), elKind = document.getElementById("cs-kind");
-    var shown = "";
-    var at = function (x, y) { x = Math.round(x); y = Math.round(y); return x < 0 || x >= WW || y < 0 || y >= H ? ROCK : cells[y * WW + x]; };
-    var solid = function (x, y) { var c = at(x, y); return c === DIRT || c === ROCK || c === EARTH; };
-    var los = function (x0, y0, x1, y1) { var n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / 2), k; for (k = 1; k < n; k++) if (solid(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return false; return true; };
-    var floorAt = function (x, y) { y = Math.round(y); while (y < H - 2 && !solid(x, y + 1)) y++; return y; };
+    var slab = document.getElementById("cs-slab");
+    var cave = document.getElementById("cs-cave");
+    var glowCv = document.getElementById("cs-glow");
+    if (!slab || !cave || !glowCv) return;
+    var socks = slab.querySelectorAll("#cs-sockets i");
+    var plateName = document.getElementById("cs-spell");
+    var plateKind = document.getElementById("cs-kind");
+    var FILES = ["dmath", "data", "recipe", "world", "game", "render"];
+    var VW = 256, VH = 144, STEP = 1 / 60;
+    var D, M, R = null, G = null, P = null, RUN = null, failed = false, started = false;
 
-    var build = function () {
-      cells = new Uint8Array(WW * H); life = new Uint8Array(WW * H);
-      var x, y, k = run * 1.7, fl, ce, c;
-      for (x = 0; x < WW; x++) {
-        fl = 88 + 6 * Math.sin(x / 37 + k) + 4 * Math.sin(x / 13 + 2 * k); ce = 30 + 9 * Math.sin(x / 29 + 1.3 * k) + 5 * Math.sin(x / 11 + k) + (hash(x >> 2, run) < 0.12 ? 7 : 0);   /* a wandering roof with stalactites */
-        if (x > 392) fl -= 6;                                  /* a step up */
-        for (y = 0; y < H; y++) {
-          c = y < ce || y > fl ? DIRT : EMPTY;
-          if (c === DIRT && (y < 8 + hash(x >> 3, 1) * 8 || y > 110 - hash(x >> 3, 2) * 6)) c = ROCK;
-          var rag = Math.sin(y / 5 + k) * 2.5 + Math.sin(y / 2.3 + x / 9) * 1.2;   /* ragged faces, as dug earth has */
-          if (x >= 150 + rag && x < 176 - rag * 0.7 && y >= ce && y <= fl) c = DIRT;        /* a thick wall: bored, then dug */
-          if (x >= 452 + rag * 0.6 && x < 461 - rag * 0.5 && y >= ce && y <= fl) c = DIRT;        /* a thin one: dug */
-          if (x >= 262 && x < 310 && y > fl && y <= fl + 15) c = y > fl + 1 ? WATER : EMPTY;   /* a pool */
-          cells[y * WW + x] = c;
-        }
-      }
-    };
-    var explode = function (cx, cy, r) {
-      for (var y = Math.floor(cy - r); y <= cy + r; y++) for (var x = Math.floor(cx - r); x <= cx + r; x++) {
-        if (x < 1 || y < 1 || x >= WW - 1 || y >= H - 1 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r) continue;
-        var m = cells[y * WW + x];
-        if (m === DIRT || m === EARTH) cells[y * WW + x] = EMPTY;
-      }
-    };
-    var foe = function (kind, x) { var y = kind === "moth" ? floorAt(x, 50) - 30 : floorAt(x, 50); return { kind: kind, x: x, y: y, hy: y, vx: 0, vy: 0, hp: HP[kind], st: "idle", t: 0, face: -1, hurt: 0, dead: false, cd: 1 }; };
-    var reset = function () {
-      run++; build();
-      /* what stands in the cave, as in the game: a Lodestone where the golem wakes, lanterns on posts, crystal in the roof */
-      decor = [{ kind: "stone", x: 46, y: floorAt(46, 50) }];
-      [78, 204, 338, 430, 520].forEach(function (lx) { if (!solid(lx, 50)) decor.push({ kind: "lamp", x: lx, y: floorAt(lx, 50) }); });
-      [58, 128, 232, 300, 380, 474, 556].forEach(function (cx, n) { var cy = 50; while (cy > 3 && !solid(cx, cy)) cy--; decor.push({ kind: "crystal", x: cx + (n % 2 ? 2 : -1), y: cy - 2 - (n % 3) }); });
-      motes = []; for (var mk = 0; mk < 26; mk++) motes.push({ x: Math.random() * W, y: 20 + Math.random() * 70, p: Math.random() * 6.28 });
-      S = { t: 0, queue: [], want: null, typeT: 0, spell: "", kind: "", gold: false, parts: [], shots: [], nums: [], bolt: null, flash: 0, shake: 0, recoil: 0, fade: 0, fadeIn: 1, cam: 0, stuck: 0, lastX: 0,
-        golem: { x: 20, y: floorAt(20, 50), vx: 0, vy: 0, hp: 100, ground: true, hurt: 0, cd: 0, fly: false, bored: {} },
-        foes: [foe("crawler", 104), foe("moth", 210), foe("crawler", 236), foe("slinger", 352), foe("crawler", 424), foe("moth", 492), foe("slinger", 548)] };
-    };
-    var puff = function (x, y, n, kind, sp) { for (var k = 0; k < n; k++) S.parts.push({ x: x + (Math.random() - 0.5) * 6, y: y + (Math.random() - 0.5) * 6, vx: (Math.random() - 0.5) * sp, vy: (Math.random() - 0.8) * sp, kind: kind, life: kind === "fire" ? 0.3 + Math.random() * 0.3 : 3 }); };
-    var hitFoe = function (f, dmg) {
-      if (f.dead) return;
-      f.hp -= dmg; f.hurt = 0.2; S.nums.push({ x: f.x, y: f.y - 12, v: dmg, t: 0 });
-      if (f.hp <= 0) { f.dead = true; puff(f.x, f.y - 3, 22, EARTH, 80); }
-    };
-    var hitGolem = function (dmg, dir) { var g = S.golem; if (g.hurt > 0) return; g.hp -= dmg; g.hurt = 0.5; g.vx = dir * 50; g.vy = -70; g.ground = false; S.shake = 0.2; S.nums.push({ x: g.x, y: g.y - 20, v: dmg, t: 0, red: true }); };
-    /* type a recipe one element at a time; true once it is all there */
-    var type = function (ans, dt) {
-      if (S.want !== ans) { S.want = ans; S.queue = []; S.typeT = 0.12; S.spell = ""; S.gold = false; }
-      if (S.queue.length < ans.q.length) { S.typeT -= dt; if (S.typeT <= 0) { S.queue.push(ans.q[S.queue.length]); S.typeT = 0.24; if (S.queue.length === ans.q.length) { S.spell = ans.name; S.kind = ans.kind; S.gold = !!ans.gold; } else { S.spell = "…"; S.kind = ""; } } return false; }
-      return true;
-    };
-    var cast = function (ans, f) {
-      var g = S.golem, sx = g.x + 8, sy = g.y - 10, T, d;
-      S.recoil = 0.16; g.cd = 0.75;
-      if (ans.cast === "fireball") { T = Math.max(0.3, Math.abs(f.x - sx) / 150); S.shots.push({ kind: "fireball", x: sx, y: sy, vx: (f.x - sx) / T, vy: (f.y - 3 - sy) / T - 30 * T, g: 60, dmg: ans.dmg }); }
-      else if (ans.cast === "bolt") { S.bolt = { x0: sx, y0: sy, x1: f.x, y1: f.y - 3, t: 0.14 }; S.flash = 0.08; hitFoe(f, ans.dmg); }
-      else if (ans.cast === "spear") { S.shots.push({ kind: "spear", x: sx, y: g.y - 8, vx: 250, vy: 0, g: 0, bore: 30, dmg: 34 }); }
-      else if (ans.cast === "geyser") { S.flash = 0.22; S.shake = 0.3; f.vy = -150; hitFoe(f, ans.dmg); for (var k = 0; k < 70; k++) S.parts.push({ x: f.x + (Math.random() - 0.5) * 9, y: f.y - 1, vx: (Math.random() - 0.5) * 36, vy: -70 - Math.random() * 120, kind: Math.random() < 0.75 ? WATER : STEAM, life: 3 }); g.cd = 1.2; }
-    };
-    var SPEAR = { q: ["earth", "lightning"], name: "Stone spear", kind: "Shot", cast: "spear" }, SPRAY = { q: ["earth", "earth"], name: "Earth spray", kind: "Lift" };
+    function fail() {
+      failed = true;
+      slab.classList.add("cs-failed");
+    }
 
-    /* the golem: what is in front of it decides what it does */
-    var think = function (dt) {
-      var g = S.golem, i, f, near = null, nd = 1e9;
-      g.cd = Math.max(0, g.cd - dt); g.hurt = Math.max(0, g.hurt - dt);
-      /* only a creature it can see: nothing is fought through a wall */
-      for (i = 0; i < S.foes.length; i++) { f = S.foes[i]; var d = Math.abs(f.x - g.x); if (!f.dead && d < nd && f.x > g.x - 30 && los(g.x, g.y - 10, f.x, f.y - 3)) { nd = d; near = f; } }
-      var move = 1, jump = false;
-      if (near && nd < 78) {
-        /* a creature: stop, type what it is weak to, and cast; jump a crawler's lunge */
-        move = nd < 26 ? -0.6 : 0;
-        if (type(ANSWER[near.kind], dt) && g.cd <= 0) cast(ANSWER[near.kind], near);
-        if (near.kind === "crawler" && near.st === "windup" && near.t > 0.28 && nd < 24 && g.ground) jump = true;
-      } else if (g.fly) {
-        /* over the water on a spray of earth */
-        type(SPRAY, dt);
-        var below = floorAt(g.x + 4, g.y), wet = at(g.x + 6, below) === WATER || at(g.x + 6, g.y + 3) === WATER || at(g.x + 10, floorAt(g.x + 10, g.y)) === WATER;
-        if (solid(g.x + 7, g.y - 3) || solid(g.x + 7, g.y - 8)) g.flyY -= 46 * dt;   /* the far bank is higher: climb over it */
-        g.vy += ((g.flyY - g.y) * 6 - g.vy) * Math.min(1, 6 * dt);
-        if (Math.random() < 0.8) S.parts.push({ x: g.x + (Math.random() - 0.5) * 5, y: g.y + 1, vx: (Math.random() - 0.5) * 26, vy: 90 + Math.random() * 40, kind: EARTH, life: 3 });
-        if (!wet && below - g.y < 14 && S.t - g.flyAt > 0.6) g.fly = false;
-      } else {
-        /* the column that stops it (the same one the movement below tests), so no sliver is ever left standing */
-        var wallX = Math.round(g.x + 6), colS = function (cx) { return solid(cx, g.y - 8) || solid(cx, g.y - 14) || solid(cx, g.y - 17); };
-        var wall = colS(wallX) || colS(wallX + 1), low = !wall && (solid(wallX, g.y - 3) || solid(wallX + 1, g.y - 3));
-        if (low && (solid(g.x, g.y - 22) || solid(wallX, g.y - 22) || solid(g.x, g.y - 19))) { low = false; wall = true; }   /* a ledge with no room to jump it (inside a tunnel): dig it away */
-        var ahead = floorAt(g.x + 12, g.y - 6), water = at(g.x + 12, ahead) === WATER || at(g.x + 12, g.y + 2) === WATER;
-        if (water && g.ground) { g.fly = true; g.flyY = g.y - 12; g.flyAt = S.t; g.ground = false; }
-        else if (low && g.ground) jump = true;
-        else if (wall) {
-          var thick = 0, w0 = solid(wallX, g.y - 8) ? wallX : wallX + 1; while (thick < 40 && solid(w0 + thick, g.y - 8)) thick++;
-          var key = Math.round(wallX / 30);
-          if (thick > 14 && !g.bored[key]) { move = 0; if (type(SPEAR, dt) && g.cd <= 0) { cast(SPEAR, null); g.bored[key] = true; } }
-          else if (at(wallX, g.y - 8) !== ROCK && at(wallX + 1, g.y - 8) !== ROCK) {
-            /* dig by walking into it: a column at a time, with crumbs */
-            move = 0.3;   /* digging is slow going */
-            g.digT = (g.digT || 0) + dt;
-            if (g.digT > 0.1) { g.digT = 0; for (var dk = 0; dk < 4; dk++) { var dxk = wallX + dk, roof = Math.round(g.y) - 19 + (hash(dxk, 5) < 0.4 ? 1 : 0) + (dk === 3 ? 1 : 0); for (var yy = roof; yy <= g.y; yy++) { var ci = yy * WW + dxk; if (cells[ci] === DIRT || cells[ci] === EARTH) { cells[ci] = EMPTY; if (Math.random() < 0.16) S.parts.push({ x: dxk, y: yy, vx: -18 - Math.random() * 46, vy: -30 - Math.random() * 50, kind: EARTH, life: 2 }); } } } }
-          } else jump = g.ground;
-        }
-        if (!near || nd > 90) { if (S.want && S.want !== SPEAR && S.want !== SPRAY && S.t - (g.calmAt || 0) > 1.2) { S.want = null; S.queue = []; S.spell = ""; S.kind = ""; S.gold = false; } } else g.calmAt = S.t;
+    /* the game's files, in the order the game loads them; each defines one
+       global (KMath, KData, KRecipe, KWorld, KGame, KRender) */
+    function load(done) {
+      var i = 0;
+      (function next() {
+        if (window.KRender && window.KGame) return done();
+        if (i >= FILES.length) return done();
+        var s = document.createElement("script");
+        s.src = "castinstone/" + FILES[i++] + ".js";
+        s.async = false;
+        s.onload = next;
+        s.onerror = fail;
+        document.head.appendChild(s);
+      })();
+    }
+
+    /* ---------- the cave ---------- */
+    function hash(i, j, s) {
+      var h = (Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+    function noise(x, y, sc, s) {
+      x /= sc; y /= sc;
+      var i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;
+      var u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      var a = hash(i, j, s), b = hash(i + 1, j, s), c = hash(i, j + 1, s), d = hash(i + 1, j + 1, s);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+
+    var CW = 1152, CH = 208;  /* multiples of 16: the game keeps regions in 16-cell blocks */
+    function buildCave(seed) {
+      var w = new KWorld.World(seed, 0, 0, { w: CW, h: CH }), m = w.mat;
+      var ceil = [], floor = [], x, y;
+      for (x = 0; x < CW; x++) {
+        ceil[x] = Math.round(62 + 18 * noise(x, 0, 64, seed) + 7 * noise(x, 0, 14, seed + 1));
+        floor[x] = Math.round(146 + 10 * noise(x, 0, 52, seed + 2) + 3 * noise(x, 0, 9, seed + 3));
       }
-      /* movement and the ground */
-      var speed = 30, inW = at(g.x, g.y - 6) === WATER;
-      g.vx += (move * speed - g.vx) * Math.min(1, (g.ground ? 10 : 3) * dt);
-      if (jump && g.ground) { g.vy = -105; g.ground = false; }
-      if (!g.fly) g.vy += (inW ? 90 : 320) * dt;
-      if (inW) { g.vx *= 1 - 2 * dt; g.vy *= 1 - 3 * dt; }
-      var nx = g.x + g.vx * dt, dir = g.vx > 0 ? 1 : -1, blocked = solid(nx + dir * 6, g.y - 8) || solid(nx + dir * 6, g.y - 14) || solid(nx + dir * 6, g.y - 3);
-      if (blocked && g.ground && !solid(nx + dir * 6, g.y - 6) && !solid(nx + dir * 6, g.y - 18)) { g.y -= 2; blocked = false; }   /* up a small step */
-      if (!blocked) g.x = Math.max(8, nx); else g.vx = 0;
-      var ny = g.y + g.vy * dt;
-      if (g.vy > 0 && (solid(g.x, ny + 1) || solid(g.x - 4, ny + 1) || solid(g.x + 4, ny + 1))) { g.y = floorAt(g.x, Math.max(2, g.y - 4)); if (solid(g.x - 4, g.y + 1) === false && solid(g.x + 4, g.y + 1) === false && !solid(g.x, g.y + 1)) g.y = ny; g.vy = 0; g.ground = true; }
-      else { if (g.vy < 0 && solid(g.x, ny - 17)) g.vy = 0; else g.y = ny; g.ground = false; }
-      /* never stuck for long: blast a way on */
-      if (Math.abs(g.x - S.lastX) > 3) { S.lastX = g.x; S.stuck = 0; } else if (!(near && nd < 78)) { S.stuck += dt; if (S.stuck > 4) { S.stuck = 0; explode(g.x + 12, g.y - 9, 11); S.flash = 0.15; puff(g.x + 12, g.y - 9, 18, "fire", 110); } }
-    };
-    /* the creatures: each warns, then attacks */
-    var beasts = function (dt) {
-      var g = S.golem, i, f, dx, d;
-      for (i = 0; i < S.foes.length; i++) {
-        f = S.foes[i]; f.hurt = Math.max(0, f.hurt - dt);
-        if (f.dead) continue;
-        f.t += dt; f.cd -= dt; dx = g.x - f.x; d = Math.abs(dx); f.face = dx < 0 ? -1 : 1;
-        var touch = Math.abs(dx) < 9 && Math.abs((g.y - 8) - (f.y - 3)) < 11;
-        if (f.kind === "crawler") {
-          if (f.st === "idle") { f.vx = 0; if (d < 70 && los(f.x, f.y - 4, g.x, g.y - 9)) { f.st = "chase"; f.t = 0; } }
-          else if (f.st === "chase") { f.vx = f.face * 20; if (d < 18 && f.cd <= 0) { f.st = "windup"; f.t = 0; f.vx = 0; } }
-          else if (f.st === "windup") { f.vx = 0; if (f.t > 0.5) { f.st = "lunge"; f.t = 0; f.vx = f.face * 115; f.vy = -40; f.struck = false; } }
-          else if (f.st === "lunge") { if (touch && !f.struck) { f.struck = true; hitGolem(14, f.face); } if (f.t > 0.3) { f.st = "chase"; f.t = 0; f.cd = 1.1; } }
-          f.vy += 320 * dt; f.x += f.vx * dt; if (solid(f.x + f.face * 6, f.y - 3)) f.x -= f.vx * dt;
-          var fy = f.y + f.vy * dt; if (f.vy > 0 && solid(f.x, fy + 1)) { f.y = floorAt(f.x, Math.max(2, f.y - 6)); f.vy = 0; } else f.y = fy;
-        } else if (f.kind === "moth") {
-          if (f.st === "idle") { f.y = f.hy + Math.sin(S.t * 2 + i) * 3; if (d < 82 && los(f.x, f.y - 3, g.x, g.y - 9)) { f.st = "hover"; f.t = 0; } }
-          else if (f.st === "hover") { var mx = f.x + ((g.x - f.face * 30) - f.x) * Math.min(1, 1.6 * dt), my = f.y + ((g.y - 34) - f.y) * Math.min(1, 1.6 * dt); if (!solid(mx + (mx > f.x ? 6 : -6), f.y - 3)) f.x = mx; if (!solid(f.x, my - 7) && !solid(f.x, my + 1)) f.y = my; if (f.t > 1.2 && f.cd <= 0 && los(f.x, f.y - 3, g.x, g.y - 9)) { f.st = "windup"; f.t = 0; } }
-          else if (f.st === "windup") { if (f.t > 0.5) { f.st = "swoop"; f.t = 0; var L = Math.hypot(dx, g.y - 8 - f.y) || 1; f.vx = dx / L * 120; f.vy = (g.y - 8 - f.y) / L * 120; f.struck = false; } }
-          else if (f.st === "swoop") { if (solid(f.x + f.vx * dt + (f.vx > 0 ? 6 : -6), f.y + f.vy * dt - 3)) { f.vx = 0; f.vy = 0; f.t = 1; } f.x += f.vx * dt; f.y += f.vy * dt; if (touch && !f.struck) { f.struck = true; hitGolem(10, f.face); } if (f.t > 0.42 || solid(f.x, f.y + 1)) { f.st = "hover"; f.t = 0; f.cd = 1.4; } }
-        } else {
-          f.y = floorAt(f.x, Math.max(2, f.y - 6) ); if (f.vy) { f.vy += 400 * dt; f.hy = (f.hy || 0); }
-          if (f.st === "idle") { if (d < 96 && los(f.x, f.y - 10, g.x, g.y - 9)) { f.st = "ready"; f.t = 0; } }
-          else if (f.st === "ready") { if (f.cd <= 0 && d < 110 && los(f.x, f.y - 10, g.x, g.y - 9)) { f.st = "windup"; f.t = 0; } }
-          else if (f.st === "windup") { if (f.t > 0.6) { f.st = "ready"; f.t = 0; f.cd = 2.1; var T = Math.max(0.5, d / 120); S.shots.push({ kind: "shard", x: f.x + f.face * 4, y: f.y - 11, vx: dx / T, vy: (g.y - 8 - (f.y - 11)) / T - 100 * T, g: 200, dmg: 12 }); } }
-        }
+      /* a pool to wade through, and a wall of rock to Phase through */
+      var pool0 = 300 + Math.round(hash(seed, 1, 7) * 60), pool1 = pool0 + 44;
+      var top = [];
+      for (x = 0; x < CW; x++) top[x] = floor[x];
+      for (x = pool0; x < pool1; x++) floor[x] += Math.round(12 * Math.sin(Math.PI * (x - pool0) / (pool1 - pool0)));
+      var wall0 = 520 + Math.round(hash(seed, 2, 7) * 40), wall1 = wall0 + 10;
+      for (y = 0; y < CH; y++) for (x = 0; x < CW; x++) {
+        var i = y * CW + x, edge = x < 6 || y < 6 || x >= CW - 6 || y >= CH - 6;
+        var seam = noise(x, y * 1.6, 60, seed + 4) * 0.6 + noise(x, y, 17, seed + 5) * 0.4 > 0.63;
+        var open = y > ceil[x] && y < floor[x];
+        var inWall = x >= wall0 + Math.round((noise(0, y, 9, seed + 6) - 0.5) * 3) && x < wall1 + Math.round((noise(9, y, 9, seed + 6) - 0.5) * 3);
+        m[i] = edge || inWall ? M.ROCK : open ? M.EMPTY : seam ? M.ROCK : M.DIRT;
+        if (open && x >= pool0 && x < pool1 && y >= top[x] && !inWall) m[i] = M.WATER;
       }
-    };
-    var step = function (dt) {
-      S.t += dt; S.fadeIn = Math.max(0, S.fadeIn - dt * 1.6);
-      S.flash = Math.max(0, S.flash - dt); S.shake = Math.max(0, S.shake - dt); S.recoil = Math.max(0, S.recoil - dt);
-      if (S.bolt) { S.bolt.t -= dt; if (S.bolt.t <= 0) S.bolt = null; }
-      think(dt); beasts(dt);
-      var i, k, x, y, f, p, g = S.golem;
-      /* shots: the golem's and the slinger's */
-      for (i = S.shots.length - 1; i >= 0; i--) {
-        p = S.shots[i]; var gone = false;
-        for (k = 0; k < 4 && !gone; k++) {
-          p.vy += p.g * dt / 4; p.x += p.vx * dt / 4; p.y += p.vy * dt / 4;
-          var m = at(p.x, p.y), hit = null;
-          if (p.kind !== "shard") for (var j = 0; j < S.foes.length; j++) { f = S.foes[j]; if (!f.dead && Math.abs(f.x - p.x) < 6 && p.y > f.y - 8 && p.y < f.y + 2) hit = f; }
-          if (p.kind === "fireball" && (hit || m === DIRT || m === ROCK || m === EARTH)) {
-            explode(p.x, p.y, 8); S.flash = 0.18; S.shake = 0.22; puff(p.x, p.y, 22, "fire", 110); puff(p.x, p.y, 8, EARTH, 80);
-            for (j = 0; j < S.foes.length; j++) { f = S.foes[j]; if (!f.dead && Math.hypot(f.x - p.x, f.y - 3 - p.y) < 14) hitFoe(f, p.dmg); }
-            gone = true;
-          } else if (p.kind === "spear") {
-            if (m === DIRT || m === EARTH) { explode(p.x, p.y, 3.2); p.bore -= 250 * dt / 4; if (Math.random() < 0.2) S.parts.push({ x: p.x, y: p.y, vx: (Math.random() - 0.5) * 40, vy: -20, kind: EARTH, life: 2 }); }
-            if (hit) { hitFoe(hit, p.dmg); gone = true; } else if (m === ROCK || p.bore <= 0 || p.x > g.x + 150) gone = true;
-          } else if (p.kind === "shard") {
-            if (Math.abs(p.x - g.x) < 7 && p.y > g.y - 17 && p.y < g.y) { hitGolem(p.dmg, p.vx > 0 ? 1 : -1); gone = true; }
-            else if (m === DIRT || m === ROCK || m === EARTH) { puff(p.x, p.y, 4, EARTH, 50); gone = true; }
-          }
-          if (p.y > H || p.x < 0 || p.x > WW) gone = true;
-        }
-        if (gone) S.shots.splice(i, 1);
+      for (x = 40; x < CW - 40; x += 96 + Math.round(hash(seed, x, 3) * 40)) {
+        if (Math.abs(x - wall0) < 30) continue;
+        w.decor.push({ kind: "lamp", x: x, y: ceil[x] + 7, hold: [x, ceil[x] + 1] });
       }
-      for (i = S.nums.length - 1; i >= 0; i--) { S.nums[i].t += dt; if (S.nums[i].t > 0.8) S.nums.splice(i, 1); }
-      /* particles: fire fades; earth, water and steam turn back into cells where they land */
-      for (i = S.parts.length - 1; i >= 0; i--) {
-        var q = S.parts[i];
-        q.life -= dt; q.vy += (q.kind === STEAM ? -30 : 240) * dt; q.x += q.vx * dt; q.y += q.vy * dt;
-        x = Math.round(q.x); y = Math.round(q.y);
-        var out = q.life <= 0 || x < 1 || y < 1 || x >= WW - 1 || y >= H - 1;
-        if (!out && q.kind !== "fire" && cells[y * WW + x] !== EMPTY && !(q.kind === EARTH && cells[y * WW + x] === WATER)) {
-          var py = y - 1; while (py > 1 && cells[py * WW + x] !== EMPTY) py--;
-          if (y - py < 6) { cells[py * WW + x] = q.kind; life[py * WW + x] = 90; }
-          out = true;
-        }
-        if (out) S.parts.splice(i, 1);
-      }
-      /* the sand, near the screen: loose earth falls and piles (and sinks in water), water falls and spreads, steam rises and fades */
-      S.cam = Math.max(0, Math.min(WW - W, Math.round(g.x - 64)));
-      var x0 = Math.max(1, S.cam - 24), x1 = Math.min(WW - 1, S.cam + W + 24);
-      for (y = H - 2; y > 0; y--) for (var xx = x0; xx < x1; xx++) {
-        x = (y & 1) ? xx : x1 - 1 - (xx - x0); i = y * WW + x;
-        var c = cells[i];
-        if (c === EARTH || c === WATER) {
-          var dir = Math.random() < 0.5 ? -1 : 1;
-          if (cells[i + WW] === EMPTY || (c === EARTH && cells[i + WW] === WATER)) { cells[i] = cells[i + WW]; cells[i + WW] = c; }
-          else if (cells[i + WW + dir] === EMPTY && cells[i + dir] === EMPTY) { cells[i] = EMPTY; cells[i + WW + dir] = c; }
-          else if (c === WATER && cells[i + dir] === EMPTY) { cells[i] = EMPTY; cells[i + dir] = c; }
-        } else if (c === STEAM) {
-          if (life[i] > 0) life[i]--;
-          if (life[i] === 0) cells[i] = EMPTY;
-          else if (cells[i - WW] === EMPTY && Math.random() < 0.5) { cells[i] = EMPTY; cells[i - WW] = STEAM; life[i - WW] = life[i]; }
-        }
-      }
-      /* the end of the cave, or the end of the golem: fade, and begin another */
-      if (g.x > WW - 22 || g.hp <= 0) { S.fade = Math.min(1, S.fade + dt * 1.4); if (S.fade >= 1) reset(); }
-    };
-    var plot = function (px, py, r, g, b, e) { px = Math.round(px) - S.cam; py = Math.round(py); if (px >= 0 && py >= 0 && px < W && py < H) { buf[py * W + px] = pk(r, g, b); em[py * W + px] = e || EMON ? 1 : 0; } };
-    var EMON = 0;   /* while set, everything plotted gives its own light (shots, the bolt) */
-    var sprite = function (rows, cx, feet, flip, colour) {
-      var w = rows[0].length, h = rows.length, ox = Math.round(cx) - (w >> 1), oy = Math.round(feet) - h;
-      for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
-        var ch = rows[y][flip ? w - 1 - x : x];
-        if (ch === ".") continue;
-        var c = colour(ch, y, h);
-        plot(ox + x + (c.dx || 0), oy + y + (c.dy || 0), c[0], c[1], c[2], c.em);
-      }
-    };
-    var draw = function () {
-      var x, y, i, c, wx, cam = S.cam, o, k, col, far = cam >> 1;
-      var isOpen = function (q) { return q === EMPTY || q === STEAM || q === WATER; };
-      /* the cave, as the game draws it: strata of dusky rose and plum blended with an ordered dot pattern, a pale crust on
-         every open face (brightest on top), faceted slate, a back wall with far pillars that move at half speed, lichen on
-         the floors and roots under the roofs. Lit afterwards (see the lights below). */
-      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-        wx = x + cam; o = y * WW + wx; c = cells[o]; i = y * W + x; em[i] = 0;
-        var up = y > 0 ? cells[o - WW] : ROCK, dn = y < H - 1 ? cells[o + WW] : ROCK, lf = wx > 0 ? cells[o - 1] : ROCK, rt = wx < WW - 1 ? cells[o + 1] : ROCK;
-        if (c === EMPTY || c === STEAM) {
-          var pil = Math.sin((x + far) / 19) * Math.sin((x + far) / 7 + 1.3) + Math.sin(y / 23 + (x + far) / 31), dk = pil > 0.55 ? 9 : pil > 0.3 && BAY[(y & 3) * 4 + (x & 3)] < 6 ? 9 : 0;
-          col = [BGC[0] - dk, BGC[1] - dk * 0.8, BGC[2] - dk * 1.2];
-          if (dn === DIRT && hash(wx, y + 68) < 0.42) col = [96 + hash(wx, 3) * 40, 150 + hash(wx, 4) * 30, 128];            /* lichen */
-          else if (up === DIRT && hash(wx, 71) < 0.22) col = [70, 56, 52];                                                    /* a root */
-          if (c === STEAM) col = [(col[0] + 204 * 2) / 3, (col[1] + 206 * 2) / 3, (col[2] + 230 * 2) / 3];
-          buf[i] = pk(col[0], col[1], col[2]);
-        } else if (c === DIRT) {
-          var d = isOpen(up) || isOpen(dn) || isOpen(lf) || isOpen(rt) ? 1 : (y > 1 && isOpen(cells[o - 2 * WW])) || (y < H - 2 && isOpen(cells[o + 2 * WW])) || isOpen(cells[o - 2]) || isOpen(cells[o + 2]) || isOpen(cells[o - WW - 1]) || isOpen(cells[o - WW + 1]) || isOpen(cells[o + WW - 1]) || isOpen(cells[o + WW + 1]) ? 2 : 3;
-          var bf = (y + Math.sin(wx / 17) * 3 + Math.sin(wx / 5.3) * 1.2) / 7, bi = Math.floor(bf), st = STRATA[((bf - bi) * 16 > BAY[(y & 3) * 4 + (wx & 3)] + 8 ? bi + 1 : bi) % 6];
-          if (d === 1) col = isOpen(up) ? [CRUST[0] * 1.2 + 14, CRUST[1] * 1.18 + 12, CRUST[2] * 1.12 + 12] : CRUST;
-          else if (d === 2) col = [(CRUST[0] + st[0]) / 2, (CRUST[1] + st[1]) / 2, (CRUST[2] + st[2]) / 2];
-          else { col = hash(wx, y) < 0.06 ? [st[0] * 0.7, st[1] * 0.7, st[2] * 0.75] : st; em[i] = 2; }
-          buf[i] = pk(Math.min(255, col[0]), Math.min(255, col[1]), Math.min(255, col[2]));
-        } else if (c === ROCK) {
-          var fa = hash((wx + (y >> 2)) >> 3, y >> 3), edge = isOpen(up) || isOpen(dn) || isOpen(lf) || isOpen(rt);
-          col = hash(wx, y) < 0.07 ? [22, 24, 40] : [34 + 32 * fa, 40 + 36 * fa, 64 + 46 * fa];
-          if (edge) col = [col[0] + 26, col[1] + 28, col[2] + 30]; else em[i] = 2;
-          buf[i] = pk(col[0], col[1], col[2]);
-        } else if (c === EARTH) { var ee = hash(wx, y) * 18; buf[i] = pk(172 + ee, 128 + ee, 118 + ee); }
-        else {   /* water: a bright line along its top, the back wall showing faintly through */
-          var top = up !== WATER, wv = hash(wx, y + Math.floor(S.t * 8)) < 0.08 ? 30 : 0;
-          buf[i] = top ? pk(130, 180, 255) : pk(40 + wv, 84 + wv, 186);
-        }
-      }
-      /* what stands in the cave: drawn over open back wall only, as the game's decor is */
-      for (k = 0; k < decor.length; k++) {
-        var dc = decor[k], dy2;
-        if (dc.x < cam - 12 || dc.x > cam + W + 12) continue;
-        if (dc.kind === "lamp") { for (dy2 = 1; dy2 <= 11; dy2++) plot(dc.x, dc.y - dy2, 84, 60, 48); plot(dc.x + 1, dc.y - 11, 84, 60, 48); plot(dc.x + 2, dc.y - 11, 84, 60, 48); for (dy2 = 0; dy2 < 3; dy2++) { plot(dc.x + 2, dc.y - 10 + dy2, 255, 214, 130, 1); plot(dc.x + 3, dc.y - 10 + dy2, 255, 190, 96, 1); } }
-        else if (dc.kind === "stone") { for (dy2 = 1; dy2 <= 12; dy2++) for (var sx2 = -2; sx2 <= 2; sx2++) { if (dy2 === 12 && Math.abs(sx2) === 2) continue; plot(dc.x + sx2, dc.y - dy2, sx2 === -2 ? 150 : 112, sx2 === -2 ? 144 : 106, sx2 === -2 ? 176 : 140); } [[0, 9], [0, 8], [-1, 7], [1, 7], [0, 6], [0, 5], [0, 4]].forEach(function (q) { plot(dc.x + q[0], dc.y - q[1], 206, 176, 255, 1); }); for (sx2 = -4; sx2 <= 4; sx2++) plot(dc.x + sx2, dc.y, 96, 90, 122); }
-        else { [[0, 0], [1, 0], [-1, 0], [0, -1], [0, 1], [1, 1], [2, 1], [-1, -1]].forEach(function (q, n) { plot(dc.x + q[0], dc.y + q[1], n % 3 ? 96 : 170, n % 3 ? 226 : 255, n % 3 ? 214 : 240, 1); }); }
-      }
-      /* dust in the air */
-      if (!reducedMotion) for (k = 0; k < motes.length; k++) { var mo = motes[k]; mo.p += 0.02; mo.x += Math.sin(mo.p) * 0.05 + 0.02; mo.y += Math.cos(mo.p * 0.7) * 0.03; if (mo.x > W) mo.x -= W; var mi = Math.round(mo.y) * W + Math.round(mo.x); if (mi >= 0 && mi < buf.length && cells[Math.round(mo.y) * WW + Math.round(mo.x) + cam] === EMPTY && em[mi] === 0) buf[mi] = pk(150, 138, 176); }
-      /* the creatures: white when hit, eyes bright while they warn */
-      for (i = 0; i < S.foes.length; i++) {
-        var f = S.foes[i];
-        if (f.dead || f.x < cam - 12 || f.x > cam + W + 12) continue;
-        (function (f) { var C = COL[f.kind], warn = f.st === "windup" && Math.sin(f.t * 40) > 0, fr = ART[f.kind], rows = fr[fr.length > 1 && (f.kind === "moth" || Math.abs(f.vx) > 4) ? Math.floor(S.t * (f.kind === "moth" ? 8 : 10)) & 1 : 0];
-          sprite(rows, f.x, f.y + (f.kind === "crawler" && f.st === "windup" ? -1 : 0), f.face > 0 ? f.kind !== "slinger" : f.kind === "slinger", function (ch) { var q = (f.hurt > 0 ? [255, 246, 236] : ch === "e" && warn ? [255, 255, 255] : (ch === "w" || ch === "p") && warn ? [255, 240, 255] : C[ch]).slice(); q.em = ch === "e" || f.hurt > 0; return q; }); })(f);
-      }
-      /* the golem: it breathes, leans back from a cast, flashes when hurt; its two lights show the recipe */
-      var g = S.golem, breathe = !reducedMotion && Math.sin(S.t * 2.4) > 0.5, e0 = ELRGB[S.queue[0]], e1 = ELRGB[S.queue[1] || S.queue[0]];
-      sprite(GOLEM, g.x, g.y, false, function (ch, y, h) {
-        var col = g.hurt > 0.35 ? [255, 246, 236] : ch === "L" ? (e0 || [58, 30, 34]) : ch === "R" ? (e1 || [58, 30, 34]) : ch === "c" ? (e0 ? [(e0[0] + e1[0]) >> 1, (e0[1] + e1[1]) >> 1, (e0[2] + e1[2]) >> 1] : STONE.s) : STONE[ch];
-        col = col.slice(); col.em = g.hurt > 0.35 || ((ch === "L" || ch === "R" || ch === "c") && !!e0) || ch === "e";
-        if (y < h - 3) { col.dy = breathe ? -1 : 0; if (S.recoil > 0 && y < h * 0.45) col.dx = -1; }
-        return col;
+      w.spawn = { x: 40, y: floor[40] - 1 };
+      return { w: w, floor: floor, ceil: ceil, pool0: pool0, pool1: pool1, wall0: wall0, wall1: wall1 };
+    }
+
+    /* ---------- the run: a cave, a golem and its waves ---------- */
+    var EL = { F: "fire", W: "water", E: "earth", L: "lightning" };
+    function seq(s) { return s.split("").map(function (c) { return EL[c]; }); }
+
+    /* where the creatures wait, and who they are; flyers start in the air */
+    var WAVES = [
+      [["crawler", 0], ["crawler", 18], ["crawler", 34]],
+      [["moth", 0], ["moth", 22], ["wisp", 40]],
+      [["slinger", 0], ["boar", 24], ["imp", 40]],
+      [["tinder", 0], ["frog", 16], ["crawler", 30], ["moth", 44], ["imp", 58]],
+      [["warden", 10, true]],
+      [["shade", 0], ["urchin", 20], ["boar", 38], ["wisp", 54], ["crawler", 70]],
+    ];
+    var FLY = { moth: 1, wisp: 1, wraith: 1, mender: 1, bladder: 1 };
+
+    function newRun(seed) {
+      var C = buildCave(seed);
+      G = new KGame.Game(seed, C.w, 0);
+      P = G.players[0];
+      P.skin = 0;
+      /* a golem well into the game: more power, mana and focus than a new one */
+      P.alloc = { attack: 26, vitality: 14, mana: 46, focus: 30, fire: 6, lightning: 6, earth: 6, water: 6, speed: 2 };
+      G.applyStats(P);
+      P.hp = P.maxHp; P.mana = P.maxMana;
+      P.x = C.w.spawn.x; P.y = C.w.spawn.y;
+      G.enemies = [];
+      var order = WAVES.map(function (_, k) { return k; });
+      /* the middle waves come in a different order each cave */
+      for (var k = 3; k > 1; k--) { var j = 1 + Math.floor(hash(seed, k, 11) * k); var t = order[k]; order[k] = order[j]; order[j] = t; }
+      RUN = { C: C, seed: seed, t: 0, waves: order.map(function (k) { return WAVES[k]; }), wave: 0, holdX: 0,
+        plan: null, typed: 0, wait: 0.6, hold: 0, nextId: 0, progress: 0, hpSum: 0, hop: 0, fade: 1, ending: 0, said: 0, rot: 0, hasted: false, phased: false, stuck: 0, lastX: P.x, still: false };
+      setPlate("Exploring", "The cave", false);
+    }
+
+    function spawnWave(list, x0) {
+      var C = RUN.C;
+      RUN.holdX = P.x - 36;
+      list.forEach(function (q) {
+        var kind = q[0], x = Math.min(CW - 30, x0 + q[1]);
+        if (x >= C.wall0 - 8 && x <= C.wall1 + 8) x = C.wall1 + 16;
+        var fy = C.floor[x] - 1;
+        if (FLY[kind]) fy = Math.round((C.ceil[x] + C.floor[x]) / 2);
+        var e = G.makeEnemy({ x: x, y: fy, level: q[2] ? 5 : 3, face: -1 }, 100 + RUN.nextId++, kind);
+        e.asleep = false; e.lastSeen = G.time; e.knownX = P.x; e.face = -1; e.facing = -1; e.dir = -1;
+        if (q[2]) { e.elite = true; e.hp = e.maxHp = Math.round(e.maxHp * 1.3); }
+        G.enemies.push(e);
       });
-      /* shots, the bolt, particles, damage numbers */
-      EMON = 1;
-      for (i = 0; i < S.shots.length; i++) {
-        var p = S.shots[i], k;
-        if (p.kind === "fireball") { for (k = 1; k <= 5; k++) plot(p.x - p.vx * k * 0.006, p.y - p.vy * k * 0.006, 255, 150 - k * 16, 44); plot(p.x, p.y, 255, 245, 200); plot(p.x + 1, p.y, 255, 170, 70); plot(p.x, p.y + 1, 255, 170, 70); plot(p.x - 1, p.y, 255, 170, 70); plot(p.x, p.y - 1, 255, 170, 70); }
-        else if (p.kind === "spear") { for (k = 0; k < 7; k++) plot(p.x - k, p.y, k < 2 ? 255 : 150, k < 2 ? 252 : 156, k < 2 ? 230 : 170); }
-        else { plot(p.x, p.y, 200, 190, 180); plot(p.x + 1, p.y, 150, 143, 138); plot(p.x, p.y + 1, 150, 143, 138); }
-      }
-      if (S.bolt) { var B = S.bolt, n = 14, lx = B.x0, ly = B.y0; for (k = 1; k <= n; k++) { var tx = B.x0 + (B.x1 - B.x0) * k / n + (k < n ? (Math.random() - 0.5) * 5 : 0), ty = B.y0 + (B.y1 - B.y0) * k / n + (k < n ? (Math.random() - 0.5) * 5 : 0); for (var s2 = 0; s2 <= 4; s2++) plot(lx + (tx - lx) * s2 / 4, ly + (ty - ly) * s2 / 4, 255, 246, 190); lx = tx; ly = ty; } }
-      EMON = 0;
-      for (i = 0; i < S.parts.length; i++) { var q = S.parts[i]; if (q.kind === "fire") plot(q.x, q.y, 255, 150 + hash(i, 1) * 80, 50, 1); else if (q.kind === EARTH) plot(q.x, q.y, 184, 140, 128); else if (q.kind === WATER) plot(q.x, q.y, 90, 150, 240); else plot(q.x, q.y, 214, 216, 236); }
-      /* the light, as in the game: the cave is dark but for what the golem, lanterns, crystal, the Lodestone and flames throw.
-         Each light fades with distance; the inside of the ground stays darker than its lit faces; flames and eyes keep their own colour. */
-      var LT = [[g.x, g.y - 8, 88, 1, 255, 236, 210]];
-      for (k = 0; k < decor.length; k++) { var dl = decor[k]; if (dl.x < cam - 50 || dl.x > cam + W + 50) continue; if (dl.kind === "lamp") LT.push([dl.x + 2, dl.y - 9, 40, 0.85, 255, 196, 110]); else if (dl.kind === "stone") LT.push([dl.x, dl.y - 7, 26, 0.55, 190, 160, 255]); else LT.push([dl.x, dl.y, 17, 0.5, 110, 235, 222]); }
-      for (k = 0; k < S.shots.length; k++) if (S.shots[k].kind === "fireball") LT.push([S.shots[k].x, S.shots[k].y, 30, 1, 255, 150, 60]);
-      if (S.bolt) LT.push([S.bolt.x1, S.bolt.y1, 44, 1.1, 255, 246, 170]);
-      for (k = 0; k < LT.length; k++) { LT[k][0] -= cam; LT[k][7] = LT[k][2] * LT[k][2]; }
-      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-        i = y * W + x; if (em[i] === 1) continue;
-        var lr = 0.3, lg = 0.27, lb = 0.4;
-        for (k = 0; k < LT.length; k++) { var q2 = LT[k], ddx = x - q2[0], ddy = y - q2[1], dd = ddx * ddx + ddy * ddy; if (dd < q2[7]) { var ff = 1 - Math.sqrt(dd) / q2[2]; ff = ff * ff * q2[3]; lr += ff * q2[4] / 255; lg += ff * q2[5] / 255; lb += ff * q2[6] / 255; } }
-        if (em[i] === 2) { lr *= 0.62; lg *= 0.62; lb *= 0.66; }
-        var u0 = buf[i], cr = (u0 & 255) * lr, cg = ((u0 >> 8) & 255) * lg, cb = ((u0 >> 16) & 255) * lb;
-        buf[i] = pk(cr > 255 ? 255 : cr, cg > 255 ? 255 : cg, cb > 255 ? 255 : cb);
-      }
-      for (i = 0; i < S.nums.length; i++) { var nm = S.nums[i], str = String(nm.v), nx0 = nm.x - str.length * 2, ny0 = nm.y - nm.t * 12; for (k = 0; k < str.length; k++) { var gl = DIG[+str[k]]; for (var rr = 0; rr < 5; rr++) for (var cc = 0; cc < 3; cc++) if (gl[rr] >> (2 - cc) & 1) { if (nm.red) plot(nx0 + k * 4 + cc, ny0 + rr, 255, 110, 100); else plot(nx0 + k * 4 + cc, ny0 + rr, 140, 255, 150); } } }
-      /* the golem's health, top left, as in the game's orb colour */
-      for (x = 0; x < 34; x++) for (y = 0; y < 3; y++) buf[(4 + y) * W + 5 + x] = x === 0 || x === 33 ? pk(20, 16, 24) : x < 1 + 32 * Math.max(0, g.hp) / 100 ? pk(232, 90, 78) : pk(52, 46, 58);
-      /* a flash and a fade, mixed into the picture */
-      var veil = Math.max(S.fade, S.fadeIn), fl = S.flash > 0 ? Math.min(0.35, S.flash * 1.6) : 0;
-      if (veil > 0 || fl > 0) for (i = 0; i < buf.length; i++) {
-        var u = buf[i], r2 = u & 255, g2 = (u >> 8) & 255, b2 = (u >> 16) & 255;
-        if (fl > 0) { r2 += (255 - r2) * fl; g2 += (230 - g2) * fl; b2 += (200 - b2) * fl; }
-        if (veil > 0) { r2 += (13 - r2) * veil; g2 += (10 - g2) * veil; b2 += (20 - b2) * veil; }
-        buf[i] = pk(r2, g2, b2);
-      }
-      ctx.putImageData(img, S.shake > 0 && !reducedMotion ? Math.round((Math.random() - 0.5) * 3) : 0, S.shake > 0 && !reducedMotion ? Math.round((Math.random() - 0.5) * 3) : 0);
-      /* the sockets and the plate, only when they change */
-      var sig = S.queue.join("+") + "|" + S.spell + "|" + S.gold;
-      if (sig !== shown) {
-        shown = sig;
-        for (i = 0; i < sockets.length; i++) { var el = S.queue[i]; sockets[i].className = el ? "on" : ""; sockets[i].style.setProperty("--c", el ? EL[el] : "transparent"); }
-        elSpell.textContent = S.spell || "Exploring"; elKind.textContent = S.kind || "the cave";
-        csSlab.classList.toggle("cs-gold", !!S.gold);
-      }
-    };
+    }
 
-    reset();
-    if (reducedMotion) {
-      /* a still frame: the first fight, a Fireball in the air */
-      for (var guard = 0; guard < 1200 && !(S.shots.length && S.shots[0].kind === "fireball" && S.shots[0].x > S.golem.x + 24); guard++) step(1 / 60);
-      S.fadeIn = 0; S.flash = 0; S.shake = 0;
-      draw();
-    } else if ("IntersectionObserver" in window) {
-      var raf = null, last = 0, acc = 0;
-      var frame = function (now) {
+    /* the creatures the golem can fight: near, and on its side of the rock wall */
+    function alive() {
+      var C = RUN.C, before = P.x < C.wall0;
+      return G.enemies.filter(function (e) {
+        return !e.dead && Math.abs(e.x - P.x) < 150 && Math.abs(e.y - P.y) < 110 && (e.x < C.wall0) === before;
+      });
+    }
+    function centre(list) {
+      var x = 0, y = 0;
+      list.forEach(function (e) { x += e.x; y += e.y - e.h / 2; });
+      return { x: x / list.length, y: y / list.length };
+    }
+    function groundUnder(x) { var C = RUN.C, xi = Math.max(0, Math.min(CW - 1, Math.round(x))); return { x: x, y: C.floor[xi] - 4 }; }
+    /* the element a creature is weakest to; a Boulder falls in an arc, so
+       only for something on the ground at about the golem's height */
+    function best(e) {
+      var A = (D.enemies[e.kind] && D.enemies[e.kind].affinity) || {}, pick = "fire", v = -1;
+      var lob = !FLY[e.kind] && Math.abs(e.y - P.y) < 14;
+      ["lightning", "fire", "water", "earth"].forEach(function (el) {
+        if (el === "earth" && !lob) return;
+        var a = A[el] == null ? 1 : A[el];
+        if (el === "water" && a < 1.5) return;
+        if (a > v + 0.01) { v = a; pick = el; }
+      });
+      return pick;
+    }
+
+    /* what to cast next: [elements, mode, target, hold seconds] */
+    function choose() {
+      var C = RUN.C, list = alive(), near = list.filter(function (e) { return Math.abs(e.x - P.x) < 42 && Math.abs(e.y - P.y) < 40; });
+      if (!RUN.hasted && RUN.t > 0.4) { RUN.hasted = true; return { q: seq("FLF"), mode: "shot", tgt: { x: P.x + 40, y: P.y - 10 }, hold: 0.05 }; }
+      if (!list.length) {
+        if (!RUN.phased && P.x > C.wall0 - 22 && P.x < C.wall0) {
+          var px = C.wall1 + 20;
+          return { q: seq("LEL"), mode: "shot", tgt: { x: px, y: C.floor[px] - 9 }, hold: 0.05 };
+        }
+        return null;
+      }
+      RUN.rot++;
+      /* a fight that is going nowhere: Chain lightning finds its own way */
+      if (RUN.t - RUN.progress > 2.4 && P.mana >= 65) { RUN.progress = RUN.t; return { q: seq("LLWL"), mode: "shot", tgt: centre(list), hold: 0.05 }; }
+      var c = centre(list), big = list.filter(function (e) { return e.elite || e.maxHp > 160; })[0];
+      if (near.length >= 2 && P.mana >= 110) return { q: seq("FFLFF"), mode: "shot", tgt: { x: P.x, y: P.y }, hold: 0.05 };
+      if (big) {
+        if (P.mana >= 290 && RUN.rot % 2 === 0) return { q: seq("LLFLLFL"), mode: "shot", tgt: groundUnder(big.x), hold: 0.05 };
+        if (P.mana >= 60) return { q: seq("EFEF"), mode: "shot", tgt: groundUnder(big.x), hold: 0.05 };
+        return { q: [best(big), best(big)], mode: "shot", tgt: { x: big.x, y: big.y - big.h / 2 }, hold: 0.5 };
+      }
+      if (list.length >= 4) {
+        var R4 = RUN.rot % 3;
+        if (R4 === 0 && P.mana >= 250) return { q: seq("FEFELFE"), mode: "shot", tgt: groundUnder(c.x), hold: 0.05 };
+        if (R4 === 1 && P.mana >= 95) return { q: seq("WWLWL"), mode: "shot", tgt: { x: c.x, y: c.y - 30 }, hold: 0.05 };
+        if (P.mana >= 65) return { q: seq("LLWL"), mode: "shot", tgt: { x: c.x, y: c.y }, hold: 0.05 };
+      }
+      if (list.length >= 2) {
+        var flyers = list.some(function (e) { return FLY[e.kind]; }), R2 = RUN.rot % 3;
+        if (flyers && P.mana >= 65) return { q: seq("LLWL"), mode: "shot", tgt: { x: c.x, y: c.y }, hold: 0.05 };
+        if (R2 === 0 && P.mana >= 60) return { q: seq("EFEF"), mode: "shot", tgt: groundUnder(c.x), hold: 0.05 };
+        if (R2 === 1 && P.mana >= 60) return { q: seq("FEFF"), mode: "shot", tgt: groundUnder(c.x), hold: 0.05 };
+      }
+      /* one creature (or out of mana for the big ones): the shot it is weakest to, a few times */
+      var tgt = list.slice().sort(function (a, b) { return Math.abs(a.x - P.x) - Math.abs(b.x - P.x); })[0];
+      if (tgt.kind === "slinger" && P.mana >= 40 && RUN.rot % 2) return { q: seq("WFW"), mode: "shot", tgt: groundUnder(tgt.x), hold: 0.05 };
+      var el = best(tgt);
+      return { q: [el, el], mode: "shot", tgt: tgt, follow: true, hold: el === "water" ? 0.7 : 0.6 };
+    }
+
+    /* ---------- the plate and sockets under the cave ---------- */
+    var lastQ = "";
+    function setPlate(name, kind, gold) {
+      if (plateName.textContent !== name) plateName.textContent = name;
+      if (plateKind.textContent !== kind) plateKind.textContent = kind;
+      slab.classList.toggle("cs-gold", !!gold);
+    }
+    function showQueue() {
+      var q = P.queue, key = q.join(",");
+      if (key === lastQ) return;
+      lastQ = key;
+      for (var i = 0; i < socks.length; i++) {
+        var el = q[i];
+        socks[i].classList.toggle("on", !!el);
+        if (el) socks[i].style.setProperty("--c", D.elements[el].css);
+      }
+    }
+    function announce(plan) {
+      var RC = KRecipe.resolve(plan.q);
+      if (!RC) return;
+      if (RC.special) setPlate(D.specials[RC.special].name, "Special spell", true);
+      else if (RC[plan.mode]) setPlate(RC[plan.mode].name, plan.mode === "shot" ? "Shot" : plan.mode === "burst" ? "Burst" : "Move", false);
+      RUN.said = RUN.t;
+    }
+
+    /* ---------- one step of the pilot ---------- */
+    function pilot() {
+      var C = RUN.C, a = { move: 0, moveY: 0, jump: false, cast: false, burst: false, moveSpell: false, events: [], aim: P.aim, aimDist: 90 };
+      var list = alive(), chestY = P.y - P.h * 0.55;
+
+      /* waves come out a little ahead, beyond the edge of the view */
+      /* the next group comes out just ahead, beyond the edge of the view, once the last has fallen
+         (the far side of the rock wall waits until the golem has stepped through it) */
+      var standing = G.enemies.some(function (e) { return !e.dead; });
+      if (!standing && RUN.wave < RUN.waves.length && RUN.t > 0.8) {
+        var x0 = Math.round(P.x + 140);
+        if (RUN.phased ? P.x > C.wall1 : RUN.wave < 4 && x0 + 70 < C.wall0 - 6) spawnWave(RUN.waves[RUN.wave++], x0);
+      }
+
+      /* walk: on through the cave, keeping a fighting distance from what is ahead */
+      var ahead = list.filter(function (e) { return e.x > P.x - 20; }).sort(function (x, y) { return x.x - y.x; })[0];
+      var nearest = list.slice().sort(function (x, y) { return Math.abs(x.x - P.x) - Math.abs(y.x - P.x); })[0];
+      if (!list.length) a.move = 1;
+      else if (nearest && Math.abs(nearest.x - P.x) < 34 && (nearest.x < P.x || P.x > RUN.holdX)) a.move = nearest.x > P.x ? -1 : 1;
+      else if (ahead && ahead.x - P.x > 96) a.move = 1;
+      if (!RUN.phased && P.x > C.wall0 - 14) a.move = 0;   /* wait at the wall for the Phase */
+      /* jump up steps, and swim across the pool */
+      var fx = Math.round(P.x + (a.move || P.facing) * 7);
+      if (a.move && P.grounded && G.world.solid(fx, Math.round(P.y - 6)) && !G.world.solid(fx, Math.round(P.y - 18))) a.jump = true;
+      if (P.inWater && a.move) a.jump = true;
+      if (a.move && Math.abs(P.x - RUN.lastX) < 0.05) RUN.stuck += STEP; else RUN.stuck = 0;
+      if (RUN.stuck > 0.25 && P.grounded) a.jump = true;
+      /* in a fight it keeps moving: a hop now and then, and in closer when nothing is being hit */
+      if (list.length) {
+        if ((RUN.hop -= STEP) <= 0 && P.grounded) { RUN.hop = 0.9 + hash(RUN.seed, Math.round(RUN.t * 10), 5) * 0.9; a.jump = true; }
+        if (RUN.t - RUN.progress > 1.6 && nearest && Math.abs(nearest.x - P.x) > 46) a.move = nearest.x > P.x ? 1 : -1;
+      }
+      RUN.lastX = P.x;
+
+      /* cast: type the recipe an element at a time, then press */
+      if (RUN.wait > 0) RUN.wait -= STEP;
+      if (!RUN.plan && RUN.wait <= 0) {
+        var plan = choose();
+        if (plan) { RUN.plan = plan; RUN.typed = 0; RUN.tick = 0; a.events.push({ type: "clear" }); }
+      }
+      var pl = RUN.plan;
+      if (pl) {
+        var tg = pl.follow ? (pl.tgt.dead ? null : { x: pl.tgt.x, y: pl.tgt.y - pl.tgt.h / 2 }) : pl.tgt;
+        if (!tg) { RUN.plan = null; RUN.wait = 0.05; }
+        else {
+          var dx = tg.x - P.x, dy = tg.y - chestY;
+          a.aim = Math.atan2(dy, dx); a.aimDist = Math.hypot(dx, dy);
+          RUN.tick = (RUN.tick || 0) + 1;
+          if (RUN.typed < pl.q.length) {
+            if (RUN.tick % 4 === 0) { a.events.push({ type: "load", el: pl.q[RUN.typed++] }); if (RUN.typed === pl.q.length) RUN.hold = 0; }
+          } else {
+            if (RUN.hold === 0) announce(pl);
+            if (pl.mode === "burst") a.burst = true; else if (pl.mode === "move") a.moveSpell = true; else a.cast = true;
+            RUN.hold += STEP;
+            if (RUN.hold >= pl.hold) { RUN.plan = null; RUN.wait = pl.q.length > 3 ? 0.35 : 0.12; }
+          }
+        }
+      } else if (list.length) {
+        var t0 = nearest; a.aim = Math.atan2(t0.y - t0.h / 2 - chestY, t0.x - P.x);
+      } else a.aim = 0;
+      if (RUN.t - RUN.said > 1.6 && !list.length) setPlate("Exploring", "The cave", false);
+      return a;
+    }
+
+    /* ---------- running and drawing ---------- */
+    function step() {
+      if (G.hitStop > 0) { G.hitStop -= STEP; return; }
+      if (!RUN.phased && P.x > RUN.C.wall1) RUN.phased = true;
+      var a = pilot();
+      G.step([a]);
+      RUN.t += STEP;
+      G.sounds.length = 0; G.events.length = 0;
+      if (P.hp < P.maxHp * 0.34) P.hp = P.maxHp * 0.34;   /* the demo's golem is never broken */
+      if (P.dead) { P.dead = false; P.hp = P.maxHp; }
+      var hs = 0; G.enemies.forEach(function (e) { hs += e.dead ? 0 : e.hp; });
+      var clear = !G.enemies.some(function (e) { return !e.dead; });
+      if (hs < RUN.hpSum - 0.5 || clear) RUN.progress = RUN.t;
+      RUN.hpSum = hs;
+      RUN.clearT = clear ? (RUN.clearT || 0) + STEP : 0;
+      var done = (RUN.wave >= RUN.waves.length && RUN.clearT > 1.2) || RUN.t > 80;
+      if (done) RUN.ending += STEP;
+      if (RUN.ending > 0.9) newRun(RUN.seed + 1);
+    }
+
+    function fitGlow() {
+      if (!R) return;
+      var r = cave.getBoundingClientRect();
+      if (r.width > 0) R.resize(Math.round(r.width), Math.round(r.height));
+    }
+
+    function draw() {
+      R.draw(G, { sight: 1e5, dt: RUN.still ? 0 : STEP, reduced: reducedMotion, lookX: 0.4, lookY: 0.6 });
+      showQueue();
+      var f = RUN.ending > 0 ? Math.min(1, RUN.ending / 0.9) : Math.max(0, 1 - RUN.t / 0.6);
+      var o = (1 - f).toFixed(3);
+      if (cave.style.opacity !== o) { cave.style.opacity = o; glowCv.style.opacity = o; }
+    }
+
+    function begin() {
+      if (started || failed) return;
+      started = true;
+      load(function () {
+        if (failed) return;
+        try {
+          D = KData; M = D.M;
+          R = new KRender.Renderer(cave, glowCv);
+          R.setView(VW, VH);
+          fitGlow();
+          newRun(4100 + Math.floor(Math.random() * 1000));
+          if (reducedMotion) {
+            /* a still frame: the first special spell in the air */
+            RUN.still = true;
+            for (var g = 0; g < 2400; g++) {
+              step();
+              if (G.storms.length || (G.projectiles.length && RUN.plan === null && RUN.said > 2)) break;
+            }
+            for (var k = 0; k < 14; k++) step();
+            RUN.t = 9; RUN.ending = 0;
+            draw();
+            return;
+          }
+          run();
+        } catch (err) { fail(); }
+      });
+    }
+
+    var raf = null, last = 0, acc = 0, visible = false;
+    function frame(now) {
+      raf = null;
+      if (!visible || failed) return;
+      try {
         acc += Math.min(0.1, (now - last) / 1000 || 0);
         last = now;
-        while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
+        var n = 0;
+        while (acc >= STEP && n < 4) { step(); acc -= STEP; n++; }
+        if (n === 4) acc = 0;
         draw();
-        raf = requestAnimationFrame(frame);
-      };
-      draw();
-      new IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
-          else if (!entry.isIntersecting && raf) { cancelAnimationFrame(raf); raf = null; }
-        });
-      }).observe(csSlab);
-    } else {
-      S.fadeIn = 0;
-      draw();
+      } catch (err) { fail(); return; }
+      raf = requestAnimationFrame(frame);
     }
-  }
+    function run() {
+      if (visible && !raf) { last = performance.now(); acc = 0; raf = requestAnimationFrame(frame); }
+    }
+
+    if ("IntersectionObserver" in window) {
+      /* load the game when the chapter is a screen away; run it while it shows */
+      new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; })) begin();
+      }, { rootMargin: "100% 0px" }).observe(slab);
+      new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { visible = e.isIntersecting; });
+        if (visible && G && !reducedMotion) run();
+      }).observe(slab);
+      window.addEventListener("resize", fitGlow);
+    } else {
+      fail();
+    }
   })();
 })();

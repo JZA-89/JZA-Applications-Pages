@@ -1205,7 +1205,15 @@
       0 30px 80px rgba(0, 0, 0, 0.55),
       0 0 90px rgba(183, 156, 255, 0.1);
   }
-  .cs-slab canvas { display: block; width: 100%; aspect-ratio: 192 / 120; image-rendering: pixelated; image-rendering: crisp-edges; border-radius: 9px; background: #14101f; box-shadow: inset 0 0 0 1px #000; }
+  /* The game's own picture (main.js §14 runs the game's engine and renderer):
+     the cells on #cs-cave, and the game's soft light on #cs-glow, laid over
+     it the way the game does (screen blend). If the game cannot load, the
+     slab shows its icon instead. */
+  .cs-view { position: relative; aspect-ratio: 16 / 9; border-radius: 9px; overflow: hidden; background: #14101f url("assets/icon-castinstone.jpg") center / 34% no-repeat; box-shadow: inset 0 0 0 1px #000; }
+  .cs-view canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; }
+  #cs-cave { image-rendering: pixelated; image-rendering: crisp-edges; background: #14101f; }
+  #cs-glow { mix-blend-mode: screen; pointer-events: none; }
+  .cs-failed .cs-view canvas { display: none; }
   .cs-hud { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.7rem 0.4rem 0.35rem; }
   .cs-sockets { display: flex; align-items: center; gap: 5px; }
   .cs-sockets i { --c: transparent; width: 18px; height: 18px; background: #0a0710; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); box-shadow: inset 0 0 0 2px #241d30; transition: background 0.12s; }
@@ -2200,7 +2208,7 @@
         <div data-parallax="0.04">
           <div class="reveal cs-wrap" aria-hidden="true">
             <div class="cs-slab" id="cs-slab">
-              <canvas id="cs-cave" width="192" height="120"></canvas>
+              <div class="cs-view"><canvas id="cs-cave" width="256" height="144"></canvas><canvas id="cs-glow"></canvas></div>
               <div class="cs-hud">
                 <div class="cs-sockets" id="cs-sockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
                 <p class="cs-plate"><b id="cs-spell">Exploring</b><span id="cs-kind">the cave</span></p>
@@ -2243,6 +2251,6 @@
 </main>
 
 <script src="dock.js?v=15" id="jza-dock-script"></script>
-<script src="main.js?v=27"></script>
+<script src="main.js?v=28"></script>
 </body>
 </html>
