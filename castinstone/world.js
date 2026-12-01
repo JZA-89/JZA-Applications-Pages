@@ -1323,9 +1323,11 @@ const KWorld = (() => {
           const top = this.bandTop(b), half = top + KData.deep.band / 2, list = nodes.map((n, k) => ({ n, k })).filter(({ n, k }) => n.band === b && !n.hub && !n.lair && !n.arrival && n.rx >= 30 && !jset.has(k));
           shuffle(list, R5);
           let vaults = 0, wells = 0;
-          if (b === 0) for (const { n } of list) if (vaults < 2 && n.y < half && vault(n)) vaults++;
-          for (const { n } of list) if (vaults < 3 && vault(n)) vaults++;
           const more = nodes.map((n2, k) => ({ n: n2, k })).filter(({ n: n2, k }) => n2.band === b && !n2.hub && !n2.lair && !n2.arrival && (jset.has(k) || n2.rx < 30) && n2.rx >= 22);   // a second pass: chambers with rooms, and smaller ones
+          if (b === 0) for (const { n } of list) if (vaults < 2 && n.y < half && vault(n)) vaults++;
+          if (b === 0) for (const { n } of more) if (vaults < 2 && n.y < half && vault(n)) vaults++;
+          if (b === 0) for (const { n } of list.concat(more)) if (vaults < 2 && n.y < half && vault(n, true)) vaults++;   // (v1.45: with rooms, then smaller, when the upper half's chambers have no room for one)
+          for (const { n } of list) if (vaults < 3 && vault(n)) vaults++;
           if (vaults < 3) for (const { n } of more) if (vaults < 3 && vault(n)) vaults++;
           if (vaults < 3) for (const { n } of list.concat(more)) if (vaults < 3 && vault(n, true)) vaults++;   // and last, a smaller vault
           for (const { n } of list) if (wells < 2 && well(n)) wells++;
@@ -1406,6 +1408,8 @@ const KWorld = (() => {
       this.stampStones(false);
       // v1.05: and each Lodestone stands on the floor as it now is (after the specks have gone)
       for (const l of this.lodestones) { const sp = this.standSpot(l.x, l.y - 2, 0); if (sp) l.y = sp.y; }
+      // v1.45 (review): no creature lives in the Heartroot's chamber but the heart itself
+      for (const L of this.lairs || []) if (L.chamber) { const C = L.chamber; this.enemyHomes = this.enemyHomes.filter(hm => !(hm.x > C.x0 - 8 && hm.x < C.x1 + 8 && hm.y > C.top - 8 && hm.y < C.floor + 4)); }
       if (this.deep) this.layBedrock();   // v2.0: last, so nothing made after it can cut through
       if (this.hallPiers) { this.decor.push(...this.hallPiers); delete this.hallPiers; }
       this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
@@ -1681,15 +1685,25 @@ const KWorld = (() => {
       const tiers = [floor - 240, floor - 160, floor - 80], nodes = [];
       tiers.forEach((ty, i) => {
         for (let x = x0; x <= x1; x++) for (let y = ty; y < ty + 4; y++) mat[y * w + x] = M.WOOD;
-        const side = i % 2 ? 1 : -1, nx = side < 0 ? x0 + 7 : x1 - 7, ny = ty - 30, bark = [];
+        // v1.45 (review): never in front of a tunnel. Its side in turn and 30 over its floor, unless a tunnel meets that
+        // wall at those rows; then the other side, or a little higher or lower
+        const s0 = i % 2 ? 1 : -1, sideRows = sd => doors.filter(j => ((j / w) | 0) >= top && (sd < 0 ? j % w < x0 : j % w > x1)).map(j => (j / w) | 0);
+        const pick = [[s0, 30], [-s0, 30], [s0, 46], [-s0, 46], [s0, 18], [-s0, 18]].find(([sd, up]) => sideRows(sd).every(y => Math.abs(y - (ty - up)) > 13)) || [s0, 30];
+        const side = pick[0], nx = side < 0 ? x0 + 7 : x1 - 7, ny = ty - pick[1], bark = [];
         for (let y = ny - 11; y <= ny + 11; y++) for (let x = nx - 11; x <= nx + 11; x++) {
-          const d = Math.hypot(x - nx, y - ny); if (d > 11 || x < x0 - 3 || x > x1 + 3) continue;
+          const d = Math.hypot(x - nx, y - ny); if (d > 11 || x < x0 || x > x1) continue;   // (v1.45, review: only inside the shaft, so it never fills a doorway)
           const i2 = y * w + x;
           if (d <= 2.5) { mat[i2] = M.EMPTY; continue; }
           mat[i2] = M.WOOD; bark.push(i2);
         }
         nodes.push({ x: nx, y: ny, side, tier: i, bark });
       });
+      // v1.45 (review: the chamber's own wood sealed 7 of 13 seeds' doorways): each doorway is carried through the veins
+      // of wood on the wall and roof, so a tunnel that meets the shaft opens into it (bark and planks stay)
+      { const bk = new Set(nodes.flatMap(nd => nd.bark)), plank = y => tiers.some(ty => y >= ty && y < ty + 4);
+        for (const i of doors) { const x = i % w, y = (i / w) | 0;
+          if (y < top) { for (let yy = top; yy < top + 6; yy++) { const j = yy * w + x; if (mat[j] === M.WOOD && !bk.has(j)) mat[j] = M.EMPTY; } }
+          else for (let k = 0; k <= (plank(y) ? 11 : 8); k++) { const j = y * w + (x < x0 ? x0 + k : x1 - k); if (mat[j] === M.WOOD && !bk.has(j)) mat[j] = M.EMPTY; } } }   // (and where a tunnel meets a floor of planks, the floor stops short of the wall)
       const deco = this._hallDecor = this._hallDecor || [];
       for (let k = 0; k < 7; k++) deco.push({ kind: 'vine', x: Math.round(x0 + 30 + k * (half * 2 - 60) / 6), y0: top + 4, y1: floor - 2, seed: s + k * 31, w: 5 + (k % 3) * 2 });
       return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'heartroot', chamber: { x0, x1, floor, top, tiers }, nodes };
@@ -1756,7 +1770,8 @@ const KWorld = (() => {
         const ar = { x: Math.round(w * 0.28 + Rb() * w * 0.44), y: Math.round(yFloor - A.ry * 1.9 - 16), rx: A.rx, ry: A.ry, lair: true, band: b };
         const band = [entry];
         if (entry !== hub) nodes.push(entry);
-        const keepOut = (x, y) => (Math.abs(x - ar.x) < ar.rx * 1.7 && y > ar.y - ar.ry * 2.2) || (b === 0 && Math.abs(x - hub.x) < 220 && y < hub.y + 100) || (b > 0 && Math.hypot(x - entry.x, y - entry.y) < 140);
+        const up = KData.acts[b].boss === 'heartroot' ? 330 : ar.ry * 2.2;   // (v1.45, review: the Heartroot's shaft is 300 tall, and swallowed the chambers made where it stands)
+        const keepOut = (x, y) => (Math.abs(x - ar.x) < ar.rx * 1.7 && y > ar.y - up) || (b === 0 && Math.abs(x - hub.x) < 220 && y < hub.y + 100) || (b > 0 && Math.hypot(x - entry.x, y - entry.y) < 140);
         const idx = n => nodes.indexOf(n), have = new Set(), key = (a, c) => a < c ? a + ',' + c : c + ',' + a;
         const dd = (p, q) => Math.hypot(p.x - q.x, (p.y - q.y) * 1.2);
         const link = (p, q, main) => { const a = idx(p), c = idx(q), k = key(a, c); if (have.has(k)) return; have.add(k); edges.push({ a, b: c, d: dd(p, q), main, band: b }); };
@@ -1938,6 +1953,7 @@ const KWorld = (() => {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || !near[(y - y0) * bw + x - x0]) continue;
           const i = y * w + x, m = mat[i];
+          if (L.chamber && m !== M.EMPTY && !SOLID[m] && this.life[i] === 255 && !(x >= L.chamber.x0 && x <= L.chamber.x1 && y >= L.chamber.top)) { set(x, y, M.BEDROCK); continue; }   // (v1.45, review: a permanent pool beside the shaft is sealed off, not left behind wood that burns)
           if (permMagma(i) || ((L.hall || L.forge) && m === M.BRICK) || (L.chamber && (m === M.WOOD || m === M.ROCK) && inside(x, y))) continue;   // (v1.39: the hall's brickwork stays brick)
           if (y >= L.surface - 1) { if (!inside(x, y) || m === M.ROCK) set(x, y, M.BEDROCK); continue; }
           if (!inside(x, y) && SOLID[m]) set(x, y, M.BEDROCK);

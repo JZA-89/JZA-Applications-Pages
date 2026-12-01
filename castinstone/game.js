@@ -751,7 +751,7 @@ const KGame = (() => {
       this.applyStats(p);
       return true;
     }
-    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
+    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], nodes: this.bosses.flatMap(b => b && b.parts ? b.parts.filter(q => q.node && q.dead).map(q => b.band * 10 + q.i) : []), played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
       slain: this.enemies.filter(e => e.dead && !e.champion).map(e => [e.id, Math.round(e.backT ?? KData.cave.returnAfter)]) }; }   // the dead and how long until each comes back
     // Easy or hard: whether health comes back by itself (the pause page's switch). One setting for the cave, shared in co-op.
     setRegen(p, on) { this.regen = !!on; }
@@ -772,6 +772,8 @@ const KGame = (() => {
       this.heard = new Set(Array.isArray(x.heard) ? x.heard.filter(id => Number.isInteger(id) && this.world.echoes && this.world.echoes[id]) : []);
       if (Array.isArray(x.defeated)) this.defeated = new Set(x.defeated.filter(id => KData.bosses[id] || (typeof id === 'string' && id.startsWith('champ:'))));
       for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }
+      this.nodesDown = new Set(Array.isArray(x.nodes) ? x.nodes.filter(Number.isInteger) : []);   // v1.45 (review): a fallen node stays fallen after a reload or a co-op rebuild (its floor is gone)
+      for (const b of this.bosses) if (b && b.parts) for (const q of b.parts) if (q.node && this.nodesDown.has(b.band * 10 + q.i)) { q.dead = q.done = true; q.hp = 0; }
       if (Array.isArray(x.cores)) this.cores = new Set(x.cores.filter(c => typeof c === 'string'));
       this.bosses = this.bosses.map(b => b && this.defeated.has(b.type) ? null : b); this.syncGates();
       for (const k of ['played', 'deaths', 'kills']) if (Number.isFinite(x[k]) && x[k] >= 0) this[k] = x[k];
@@ -2725,12 +2727,14 @@ const KGame = (() => {
     // the heart beats, open for a moment on each beat. Its seeds, lash and pulse go on throughout, reaching up the shaft.
     chamberParts(b) {
       const H = KData.bosses.heartroot.chamber;
-      return b.lair.nodes.map((n, i) => ({ kind: 'part', node: true, name: 'Node', i, owner: b, x: n.x, y: n.y + 3, w: 6, h: 7, vx: 0, vy: 0,
-        hp: Math.round(b.maxHp * H.nodeHp), maxHp: Math.round(b.maxHp * H.nodeHp), level: b.level, stats: KData.baseStats(), dead: false, lastHurt: -9, aff: { fire: 1.5 } }));
+      const down = this.nodesDown || new Set();
+      return b.lair.nodes.map((n, i) => { const gone = down.has(b.band * 10 + i);
+        return { kind: 'part', node: true, name: 'Node', i, owner: b, x: n.x, y: n.y + 3, w: 6, h: 7, vx: 0, vy: 0,
+          hp: gone ? 0 : Math.round(b.maxHp * H.nodeHp), maxHp: Math.round(b.maxHp * H.nodeHp), level: b.level, stats: KData.baseStats(), dead: gone, done: gone, lastHurt: -9, aff: { fire: 1.5 } }; });
     }
-    barkLeft(node) {   // the bark still round a node (wood, or wood still burning)
+    barkLeft(node) {   // the bark still round a node (wood, wood still burning, or wood doused to coal)
       const w = this.world, n = node.owner.lair.nodes[node.i]; let c = 0;
-      for (const i of n.bark) { const m = w.mat[i]; if (m === M.WOOD || m === M.EMBER) c++; }
+      for (const i of n.bark) { const m = w.mat[i]; if (m === M.WOOD || m === M.EMBER || m === M.COAL) c++;   /* (v1.45, review: doused bark is coal, still bark) */ }
       return c;
     }
     chamberMul(b) { return (b.parts || []).some(q => q.node && !q.dead) ? 0 : 1; }
@@ -2740,6 +2744,13 @@ const KGame = (() => {
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
       for (const k of ['wetT', 'slowT', 'burnT']) if (b[k] > 0) b[k] -= DT;
       for (const q of b.parts) { if (q.dead) continue; for (const k of ['wetT', 'slowT']) if (q[k] > 0) q[k] -= DT; if (q.burnT > 0) { q.burnT -= DT; if (b.engaged) this.hurt(q, 6 * DT, 0, 0, 'burn', q.burnBy && !q.burnBy.dead ? q.burnBy : null, 'fire+fire'); } }
+      // the bark grows back round every living node, whoever is in the chamber (v1.45, review: bark burnt from outside it
+      // stayed burnt)
+      b.growT = (b.growT || 0) + DT;
+      if (b.growT >= H.regrowEvery) {
+        b.growT = 0;
+        for (const q of b.parts) if (q.node && !q.dead) { const bark = L.nodes[q.i].bark; for (let k = 0; k < H.regrowCells; k++) { const i = bark[(this.rand() * bark.length) | 0], x = i % w.w, y = (i / w.w) | 0; if (w.mat[i] === M.EMPTY && !this.players.some(pl => !pl.dead && this.inBox(pl, x + 0.5, y + 0.5, 1))) w.set(x, y, M.WOOD); } }
+      }
       const inside = q => (q.x > C.x0 - 6 && q.x < C.x1 + 6 && q.y > C.top - 20 && q.y <= C.floor + 2) || (b.hitBy === q && this.time - (b.hitAt ?? -9) < 1.5);
       const near = this.players.filter(q => !q.dead && inside(q));
       let p = null, best = 1e9;
@@ -2750,12 +2761,6 @@ const KGame = (() => {
       if (seals > 0) { if (this.time - (b.sealSaid ?? -99) > 25) { b.sealSaid = this.time; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} sleeps under its seals. ${seals === 1 ? 'One champion still stands' : seals + ' champions still stand'}.` }); } return; }
       const set = s => { b.state = s; b.t = 0; };
       if (!b.engaged) { b.engaged = true; b.shut = true; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} begins to beat` }); this.sfx('stirs', b.x, b.y, 1.4); set('hover'); b.cd = 1.8; }
-      // the bark grows back round every living node
-      b.growT = (b.growT || 0) + DT;
-      if (b.growT >= H.regrowEvery) {
-        b.growT = 0;
-        for (const q of b.parts) if (q.node && !q.dead) { const bark = L.nodes[q.i].bark; for (let k = 0; k < H.regrowCells; k++) { const i = bark[(this.rand() * bark.length) | 0], x = i % w.w, y = (i / w.w) | 0; if (w.mat[i] === M.EMPTY && !this.players.some(pl => !pl.dead && this.inBox(pl, x + 0.5, y + 0.5, 1))) w.set(x, y, M.WOOD); } }
-      }
       // a node's fall brings its floor down
       let down = 0;
       for (const q of b.parts) if (q.node && q.dead) {
