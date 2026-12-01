@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.45';
+  const VERSION = 'v1.46';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -355,7 +355,7 @@
       (w.deep ? (() => {   // v1.37: powers held, and the sealed places they open
         const held = game.powersHeld(), all = Object.keys(KData.powers), sealed = (w.barriers || []), got = sealed.filter(B => game.opened.has(B.cache)).length;
         return tile('anvil', held.length, all.length, 'Powers', held.length ? held.map(id => KData.powers[id].name).join(', ') : 'Opens sealed places') +
-          tile('drop', got, sealed.length, 'Sealed places', 'Hardstone vaults, magma wells');
+          tile('drop', got, sealed.length, 'Sealed places', 'Vaults, wells and doors');
       })() : '') +
       tile('star', p.known.length, Object.keys(KData.specials).length, 'Special spells', 'Five circles');
     // v1.43: the Journal: every line heard from the diggers' remains, by band, in story order; the rest as dots
@@ -452,7 +452,7 @@
   function newGame() {
     try { game.world = null; R.world = null; } catch (e) {}   // v1.31: the old world goes before the new one is built
     game = new KGame.Game(randomSeed()); game.players[ME].skin = skin; window.cis.game = game;
-    KSave.clear(); save(); acc = 0; mapTick = 0; toasts.length = 0; KAudio.start();
+    KSave.clear(); save(); acc = 0; mapTick = 0; endAt = 0; toasts.length = 0; KAudio.start();
     if (autoIntro && !KNet.busy) { began = false; return playIntro(false); }   // a new game opens with the story, every time (Jaisah)
     resume();
   }
@@ -534,6 +534,13 @@
       return;
     }
     if (!cur) return first();
+    // v1.46 (review): a page taller than the screen (the Journal on a phone) scrolls most of a screen at a time while the
+    // next control is more than a screen away, or when there is none that way
+    const body = wrap.querySelector('.shell-body');
+    const page = (t, dy) => { if (!dy || !body || body.scrollHeight <= body.clientHeight + 1) return false;
+      const h = body.clientHeight, room = dy > 0 ? body.scrollTop + h < body.scrollHeight - 1 : body.scrollTop > 0; if (!room) return false;
+      let far = true; if (t && body.contains(t)) { const br = body.getBoundingClientRect(), r = t.getBoundingClientRect(); far = dy > 0 ? r.bottom - br.bottom > h * 0.8 : br.top - r.top > h * 0.8; }
+      if (!far || (t && !body.contains(t) && dy > 0)) return false; body.scrollBy({ top: dy * h * 0.8 }); return true; };
     // the nearest button in the direction pressed; one in line with this one beats one off to the side
     // down from a tab goes to the first control of that tab, in reading order
     if (a.dy > 0 && cur.classList.contains('tab')) { const f = [...wrap.querySelectorAll('.shell-body button')].filter(shown)[0]; if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); return; } }
@@ -560,6 +567,7 @@
     return best;
     };
     const best = pick(list);
+    if (a.dy && body && body.contains(cur) && page(best, a.dy)) return;
     if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest' }); }
   }
 
@@ -671,15 +679,16 @@
       else if (e.type === 'learn') { const S = KData.specials[e.id]; toast(`${e.how === 'tome' ? 'A tome' : 'Discovered'}: ${S.name} · ${S.seq.map(x => elements[x].name).join(', ')} · ${S.cost} mana`, 'big'); }
     }
     game.events.length = 0;
+    if (mode === 'play' && endAt <= 0 && game.won && game.world.deep && !game.ended && !KNet.busy && !KIntro.on) endAt = 2.2;   // v1.46 (review): an ending not yet watched (the page was closed during it) is owed
     if (endAt > 0 && (endAt -= dt) <= 0 && mode === 'play') {   // a moment to watch it fall, then the ending
-      if (game.world.deep && !KNet.busy && !KIntro.on) { setMode('intro'); KIntro.startEnding({ R, game, me: game.players[ME], reduced: reduced.matches, onDone: () => setMode('end') }); }   // v1.43: the ending, played like the opening
+      if (game.world.deep && !KNet.busy && !KIntro.on) { introPad = true; setMode('intro'); KIntro.startEnding({ R, game, me: game.players[ME], reduced: reduced.matches, onDone: () => { game.ended = true; save(true); setMode('end'); } }); }   // v1.43: the ending, played like the opening
       else setMode('end');
     }
     if (xpPending && (xpTimer -= dt) <= 0) { toast(`+${xpPending} experience`, 'xp'); xpPending = 0; }
     if (shardPending && (shardTimer -= dt) <= 0) { toast(`+${shardPending} shard${shardPending === 1 ? '' : 's'} · ${game.players[ME].shards} in all`, 'shard'); shardPending = 0; }
     let changed = false;
     for (const t of toasts) t.t += dt;
-    while (toasts.length && toasts[0].t > (toasts[0].kind === 'big' ? 4.5 : 3)) { toasts.shift(); changed = true; }
+    while (toasts.length && toasts[0].t > (toasts[0].kind === 'echo' ? 6 : toasts[0].kind === 'big' ? 4.5 : 3)) { toasts.shift(); changed = true; }
     if (changed) renderToasts();
   }
 
@@ -821,7 +830,7 @@
       const wx = Math.floor(x0 + (x + 0.5) * s), wy = Math.floor(y0 + (y + 0.5) * s), o = y * W + x;
       if (wx < 0 || wy < 0 || wx >= w.w || wy >= w.h || !w.explored[(wy >> 5) * w.cw + (wx >> 5)]) { buf[o] = pk(8, 6, 12, W === mm.width ? 0 : 255); continue; }
       const m = w.get(wx, wy), B = game.world.biomes[w.biomeAt(wx, wy)].strata[0];
-      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.HARDSTONE ? pk(128, 86, 62) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
+      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.HARDSTONE ? pk(128, 86, 62) : m === M.RUNE ? pk(96, 100, 140) : m === M.PANE ? pk(170, 226, 246) : m === M.THORN ? pk(70, 104, 56) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
         : KWorld.SOLID[m] || m === M.MUD ? pk(B[0] * 0.75, B[1] * 0.75, B[2] * 0.75) : pk(24, 20, 34);
     }
     const dot = (wx, wy, c, bigDot) => {
@@ -838,13 +847,15 @@
     // hollow until you hold the power that opens it, then bright and filled
     if (w.barriers) {
       const held = new Set(game.powersHeld()), small = W === mm.width;
-      const GL = { hardstone: ['#####', '#...#', '#...#', '#...#', '#####'], magma: ['..#..', '.###.', '#####', '#####', '.###.'] };
+      const GL = { hardstone: ['#####', '#...#', '#...#', '#...#', '#####'], magma: ['..#..', '.###.', '#####', '#####', '.###.'], tide: ['..#..', '.#.#.', '#...#', '#...#', '.###.'],
+        rune: ['.###.', '#...#', '#.#.#', '#...#', '#####'], pane: ['..#..', '.#.#.', '#...#', '.#.#.', '..#..'], thorn: ['#.#.#', '.###.', '#.#.#', '.###.', '#.#.#'] };
+      const COL = { hardstone: [[236, 170, 120], [176, 168, 160]], magma: [[255, 140, 60], [150, 84, 50]], tide: [[110, 180, 255], [80, 110, 150]], rune: [[230, 200, 120], [120, 120, 150]], pane: [[170, 236, 255], [110, 150, 170]], thorn: [[130, 210, 100], [96, 120, 90]] };   // (v1.46: the other four)
       for (const B of w.barriers) {
         if (!w.explored[(B.y >> 5) * w.cw + (B.x >> 5)] || game.opened.has(B.cache)) continue;
-        const on = held.has(B.power), c = B.kind === 'magma' ? (on ? pk(255, 140, 60) : pk(150, 84, 50)) : (on ? pk(236, 170, 120) : pk(176, 168, 160));   // (v1.38: the dim mark was the colour of hardstone itself)
+        const on = held.has(B.power), cc = COL[B.kind][on ? 0 : 1], c = pk(cc[0], cc[1], cc[2]);   // (v1.38: the dim mark was the colour of hardstone itself)
         if (small) { dot(B.x, B.y, c, true); continue; }
         const X = Math.floor((B.x - x0) / s), Y = Math.floor((B.y - y0) / s), G = GL[B.kind];
-        for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = G[j][i], fill = on && B.kind === 'hardstone' && ch === '.'; if (ch !== '#' && !fill) continue; const xx = X - 2 + i, yy = Y - 2 + j; if (xx >= 0 && yy >= 0 && xx < W && yy < H) buf[yy * W + xx] = c; }
+        for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = G[j][i], fill = on && (B.kind === 'hardstone' || B.kind === 'tide') && ch === '.' && j > 0 && j < 4 && i > 0 && i < 4; if (ch !== '#' && !fill) continue; const xx = X - 2 + i, yy = Y - 2 + j; if (xx >= 0 && yy >= 0 && xx < W && yy < H) buf[yy * W + xx] = c; }
       }
     }
     for (const L of w.deep ? w.lairs : w.lair ? [w.lair] : []) if (!game.defeated.has(L.boss) && w.explored[(L.y >> 5) * w.cw + (L.x >> 5)]) { dot(L.x - 3 * s / 4, L.y, pk(255, 90, 40), true); dot(L.x + 3 * s / 4, L.y, pk(255, 90, 40), true); }
@@ -897,6 +908,7 @@
     if (KIntro.on) {   // the opening has the picture to itself
       let down = false; try { for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) if (gp) for (const b of gp.buttons) if (b.pressed) down = true; } catch (e) {}
       if (down && !introPad) KIntro.press(); introPad = down;
+      KInput.poll(false, now);   // v1.46 (review): keep the controller's last state current, so the press that ends it is not read again as a new one
       KIntro.frame(dt); return;
     }
     const padAct = KInput.poll(mode === 'play', now);

@@ -140,7 +140,7 @@ const KIntro = (() => {
     stop(true);
     const set = buildSet();
     const out = set.biomes.find(B => B.id === 'outside'); if (out) { out.bg = [88, 66, 70]; out.crust = [226, 230, 238]; }   // a sky the dawn can warm (dark at night all the same)
-    S = { o, mode: 'ending', lines: KData.story.ending, t: -1.2, set, jobs: [], parts: [], fx: [], cues: new Set(), acc: 0, black: 1, cam: { x: 214, y: FLOOR - 46 }, real: false, hint: 0, done: false,
+    S = { o, mode: 'ending', lines: KData.story.ending, t: -1.2, t0: -1.2, set, jobs: [], parts: [], fx: [], cues: new Set(), acc: 0, black: 1, cam: { x: 214, y: FLOOR - 46 }, real: false, hint: 0, done: false,
       diggers: [], specks: [], golems: [], roots: [], lamps: [], columns: [], banners: [], king: null, enemies: [], boss: null, heart: null, shake: 0, sock: 0, quiet: !!o.quiet, day: 0, snow: [], green: [] };
     S.scene = { world: set, players: [{ x: 0, y: 0, dead: true, id: 0, slots: [null, null], facing: 1, aim: 0, skin: 0, hp: 1, maxHp: 1, chips: [], channels: {} }], me: 0, enemies: S.enemies, dummies: [], bosses: [], champs: [],
       time: 0, shake: 0, loot: [], bits: [], projectiles: [], parts: S.parts, fx: S.fx, tablets: [], found: new Set(), opened: new Set(), read: new Set() };
@@ -236,7 +236,7 @@ const KIntro = (() => {
 
   // ---------- the story, moment by moment ----------
   function update(dt) {
-    if (S.mode === 'ending') return endingUpdate(dt);
+    if (S.mode === 'ending') { endingUpdate(dt); if (S && !S.done) settle(dt); return; }   // (v1.46, review: the ending's snow hung still)
     const t = S.t, w = S.set, sc = S.scene;
     S.shake = Math.max(0, S.shake - dt * 9);
     if (!S.real) runJobs(t);
@@ -407,7 +407,11 @@ const KIntro = (() => {
       if (t >= END) { finish(); return; }
     }
 
-    // loose bits and flashes
+    settle(dt);
+  }
+  // loose bits and flashes, and the set's own sand and water: every moment of the opening and the ending
+  function settle(dt) {
+    const t = S.t, w = S.set;
     for (const p of S.parts) { p.vy += (p.g || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.snow && !S.real && S.set.solid(p.x | 0, p.y | 0)) p.life = 0; }
     for (let i = S.parts.length - 1; i >= 0; i--) if (S.parts[i].life <= 0) S.parts.splice(i, 1);
     for (const f of S.fx) f.t += dt;
@@ -552,7 +556,7 @@ const KIntro = (() => {
   // Reduced motion: the words alone, one after another over the dark, then the hall.
   function still(dt) {
     S.t += dt;
-    const lines = (S.lines || LINES).filter(L => L[3] !== 'els'), k = Math.floor((S.t + PRE) / 2.6), line = $('inLine');
+    const lines = (S.lines || LINES).filter(L => L[3] !== 'els'), k = Math.floor((S.t - (S.t0 ?? -PRE)) / 2.6), line = $('inLine');
     if (k >= lines.length) return finish();
     if (k !== S.line) { S.line = k; line.className = 'in-line ' + (lines[k][3] || ''); line.textContent = lines[k][2]; }
     line.style.opacity = '1'; $('inBlack').style.opacity = '1';

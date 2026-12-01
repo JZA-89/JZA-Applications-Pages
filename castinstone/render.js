@@ -867,6 +867,18 @@ const KRender = (() => {
           // reads as rock or bedrock
           const v = pal[m], band = Math.floor((wy + noise(wx, wy, 14, 141) * 6) / 3);
           c = hash(wx, wy, 142) < 0.035 ? pack(206, 132, 74) : v[(band & 1) * 2 + (hash(wx >> 2, band, 143) < 0.5 ? 0 : 1)][dd === 1 && e === 1 ? 1 : e];
+        } else if (m === M.RUNE) {
+          // v1.46: a rune door: dressed blocks of blue-grey stone, cut with pale gold rune strokes that faintly glow
+          const v = pal[m], row = Math.floor(wy / 6), bcol = Math.floor(wx / 4);
+          c = v[(hash(bcol, row, 151) * v.length) | 0][dd === 1 && e === 1 ? 1 : 0];
+          if (wy % 6 === 0) c = dark(c);
+          const ry = wy % 6, rx = wx & 3; if ((ry === 2 || ry === 4) && hash(bcol, row * 3 + (ry >> 1), 152) < 0.5 && rx !== 0) c = pack(226, 196, 120); else if (ry === 3 && rx === 2 && hash(bcol, row, 153) < 0.6) c = pack(226, 196, 120);
+        } else if (m === M.PANE) {
+          // v1.46: a crystal pane: pale glass with slanting bright streaks
+          const v = pal[m], st = (wx + wy) % 9; c = st === 0 || (st === 1 && hash(wx, wy, 154) < 0.5) ? pack(236, 250, 255) : v[shade[i] % v.length][e];
+        } else if (m === M.THORN) {
+          // v1.46: living thorn: a tangle of dark green stems with pale spikes
+          const v = pal[m], n1 = noise(wx, wy, 4, 155); c = hash(wx, wy, 156) < 0.06 ? pack(214, 204, 160) : v[n1 < 0.35 ? 2 : n1 < 0.7 ? 0 : (hash(wx, wy, 157) < 0.3 ? 3 : 1)][e];
         } else if (m === M.ROCK) {
           const base = C.rock[li]; c = e === 1 ? lit(base) : e === 2 ? dark(base) : base;
         } else if (m === M.WOOD) {
@@ -1409,6 +1421,7 @@ const KRender = (() => {
       // the golems carry their own light, a little more the way they look
       for (const p of game.players) if (!p.dead && !p.asleep) {
         seed(p.x, p.y - 8, 30, 1, 0.94, 0.86, 1.05 * (p.glow == null ? 1 : p.glow));
+        if (p.traits && p.traits.has('crown')) seed(p.x, p.y - 8, 56, 0.8, 0.84, 1, 0.55);   // v1.46: the Hollow crown sees in the dark close by
         seed(p.x + Math.cos(p.aim) * 30, p.y - 8 + Math.sin(p.aim) * 30, 14, 1, 0.94, 0.86, 0.45);
       }
       // burning and glowing cells, from the counts drawCells made (one square of 8 x 8 cells each)

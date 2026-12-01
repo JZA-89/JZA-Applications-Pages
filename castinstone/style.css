@@ -387,6 +387,8 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 .t-els > :nth-child(3) { right: calc(var(--t) * 2.224); bottom: calc(var(--t) * 2.224); }
 .t-els > :nth-child(4) { right: calc(var(--t) * 1.499); bottom: calc(var(--t) * 2.742); }
 .t-els > :nth-child(5) { right: calc(var(--t) * 0.644); bottom: calc(var(--t) * 2.995); }
+/* v1.46 (review): on a touch screen held sideways the notices start below the round buttons (a long echo covered them) */
+@media (orientation: landscape) { body[data-device="touch"] .toasts { top: calc(var(--u) * 14px + max(40px, var(--u) * 40px) + 6px); } body[data-device="touch"].has-boss .toasts, body[data-device="touch"] .has-boss .toasts { top: calc(var(--u) * 62px); } }
 /* a phone held upright: the thumbs have the bottom of the screen, so the gauges go under the map and the notices sit above the buttons */
 @media (orientation: portrait) {
   body[data-device="touch"] .cockpit { bottom: auto; top: calc(var(--u) * 150px); }
@@ -795,10 +797,10 @@ body[data-device="touch"][data-mode="play"] .saved-mark { top: calc(var(--vy, 0p
   #viewGame .golems { grid-template-columns: repeat(2, 1fr); } #viewGame .golem canvas { width: auto !important; height: auto !important; grid-row: auto; } }
 
 /* ---------- v1.43: the story in the cave: a line from a digger's remains, and the Journal ---------- */
-.toast.echo { font: italic 500 max(12.5px, calc(var(--u) * 14px))/1.3 var(--serif); color: #efe3cf; max-width: min(92vw, 560px); }
+.toast.echo { font: italic 500 max(12.5px, calc(var(--u) * 14px))/1.3 var(--serif); color: #efe3cf; max-width: 100%; }
 .toast.echo svg { color: #b9a78f; }
 .journal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.journal .jr { background: #ffffff08; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.journal .jr { background: #0b0810; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .journal h3 { margin: 0 0 8px; font: 600 13px/1.2 var(--serif); letter-spacing: .06em; color: var(--gold); }
 .journal p { margin: 0 0 6px; font: italic 13px/1.4 var(--serif); color: var(--ink); }
 .journal p.unheard { color: var(--dim); font-style: normal; letter-spacing: .3em; }

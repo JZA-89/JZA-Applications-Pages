@@ -19,6 +19,7 @@ const KData = (() => {
     SLAB: 19,    // v1.18: the dressed stone a Lodestone stands on
     BEDROCK: 20, // v2.0: the floors between the deep world's bands, and the arenas' walls: nothing breaks or melts it
     HARDSTONE: 21, // v1.37: seams that seal the diggers' vaults; no spell breaks it, only a golem with Delver's claws digs it
+    RUNE: 22, PANE: 23, THORN: 24,   // v1.46: the other locks: rune doors (Hollow crown), crystal panes (Mirror shard), living thorn (Root graft)
   };
 
   const materials = [];
@@ -68,6 +69,12 @@ const KData = (() => {
     colors: [[112, 110, 130], [102, 100, 120], [122, 120, 140], [96, 94, 114]] };
   materials[M.HARDSTONE] = { desc: 'Hardstone. No spell breaks it.', name: 'Hardstone', state: 'static', solid: true, hard: true, fixed: true, density: 99,
     colors: [[92, 66, 58], [74, 52, 48], [104, 76, 64], [64, 46, 44]] };
+  materials[M.RUNE] = { desc: "A rune door of the diggers. It opens for the one who wears the Hollow crown.", name: 'Rune door', state: 'static', solid: true, hard: true, fixed: true, density: 99,
+    colors: [[70, 74, 104], [60, 64, 92], [80, 84, 116], [54, 58, 84]] };
+  materials[M.PANE] = { desc: 'A crystal pane. Nothing breaks it; with the Mirror shard, Blink passes through it.', name: 'Crystal pane', state: 'static', solid: true, hard: true, fixed: true, density: 99, glow: true,
+    colors: [[150, 214, 236], [176, 228, 246], [130, 196, 224], [204, 240, 252]] };
+  materials[M.THORN] = { desc: 'Living thorn. Fire only scorches it and nothing digs it; it parts for the Root graft.', name: 'Thorn', state: 'static', solid: true, hard: true, density: 99,
+    colors: [[60, 92, 52], [74, 108, 58], [50, 76, 46], [96, 70, 50]] };
   materials[M.BRICK] = { desc: 'Old masonry. Hands cannot dig it; blasts and digging spells break it.', name: 'Brick', state: 'static', solid: true, density: 99,
     colors: [[150, 136, 114], [138, 124, 104], [162, 148, 122], [126, 114, 98]] };
 
@@ -790,6 +797,11 @@ const KData = (() => {
   const powers = {
     claws: { name: "Delver's claws", from: 'champ:delver', trait: 'claws', desc: 'Walking into hardstone digs it, slowly.' },
     ember: { name: 'Ember heart', from: 'emberwyrm', trait: 'magmaproof', desc: 'Fire and magma no longer hurt you. You wade through magma.' },
+    // v1.46 (plan step 6): the other four
+    tide: { name: 'Tide stone', from: 'champ:urchin', trait: 'tide', desc: 'You sink and walk the bottom of deep water, and currents no longer carry you.' },
+    mirror: { name: 'Mirror shard', from: 'champ:shade', trait: 'mirror', desc: 'Blink passes through crystal panes.' },
+    crown: { name: 'Hollow crown', from: 'hollowking', trait: 'crown', desc: 'You see in the dark close by, and the rune doors open for you.' },
+    graft: { name: 'Root graft', from: 'champ:mender', trait: 'graft', desc: 'Living thorn parts as you walk into it.' },
   };
 
   // v1.43 (plan step 5): the story in the cave. Each band's diggers' remains speak in order, whichever is found first

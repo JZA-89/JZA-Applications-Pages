@@ -8,7 +8,7 @@
 const KGame = (() => {
   const Math = KMath;   // the same arithmetic on every device (dmath.js)
   const { M, spells, spellKey, player: PD, dummy: DD, step: DT } = KData;
-  const FIXED_M = m => m === M.BEDROCK || m === M.SLAB || m === M.HARDSTONE;   // v2.0: what nothing passes through or changes (v1.37: and hardstone, or Blink would step past a vault's seal)
+  const FIXED_M = m => m === M.BEDROCK || m === M.SLAB || m === M.HARDSTONE || m === M.RUNE || m === M.PANE || m === M.THORN;   // (v1.46: and the other locks)   // v2.0: what nothing passes through or changes (v1.37: and hardstone, or Blink would step past a vault's seal)
   const { World, makeRng, STATE, SOLID, ST } = KWorld;
   const counts = new Int32Array(KData.materials.length);
   const UI_CALLS = new Set(['spendPoint', 'equip', 'unequip', 'buyPoint', 'levelUpRune', 'breakRune', 'travel', 'setRegen', 'seeRune']);
@@ -51,6 +51,12 @@ const KGame = (() => {
       const champs = this.championHomes();
       this.enemies = this.world.enemyHomes.map((home, i) => this.makeEnemy(home, i, champs.get(i)));
       this.makeChampions(champs);
+      if (this.world.echoes) for (const e of this.world.echoes) {   // v1.46 (review): the remains stand on what is there once a champion has cleared its ground
+        const w = this.world; if (w.solid(e.x, e.y) && !w.solid(e.x, e.y - 1)) continue;
+        const d = w.decor.find(q => q.name === 'remains' && q.x === e.x - 6 && q.y === e.y - 5);
+        let fy = w.floorBelow(e.x, e.y); for (let k = 0; k < 8 && w.solid(e.x, fy - 1); k++) fy--;
+        e.y = fy; if (d) d.y = fy - 5;
+      }
       if (this.defeated) for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }   // v1.01: Reset the cave brought them back, with their rewards
       this.makeTablets();
     }
@@ -751,7 +757,7 @@ const KGame = (() => {
       this.applyStats(p);
       return true;
     }
-    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], nodes: this.bosses.flatMap(b => b && b.parts ? b.parts.filter(q => q.node && q.dead).map(q => b.band * 10 + q.i) : []), played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
+    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], metKing: !!this.metKing, ended: !!this.ended, nodes: this.bosses.flatMap(b => b && b.parts ? b.parts.filter(q => q.node && q.dead).map(q => b.band * 10 + q.i) : []), played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
       slain: this.enemies.filter(e => e.dead && !e.champion).map(e => [e.id, Math.round(e.backT ?? KData.cave.returnAfter)]) }; }   // the dead and how long until each comes back
     // Easy or hard: whether health comes back by itself (the pause page's switch). One setting for the cave, shared in co-op.
     setRegen(p, on) { this.regen = !!on; }
@@ -772,6 +778,7 @@ const KGame = (() => {
       this.heard = new Set(Array.isArray(x.heard) ? x.heard.filter(id => Number.isInteger(id) && this.world.echoes && this.world.echoes[id]) : []);
       if (Array.isArray(x.defeated)) this.defeated = new Set(x.defeated.filter(id => KData.bosses[id] || (typeof id === 'string' && id.startsWith('champ:'))));
       for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }
+      this.metKing = x.metKing === true; this.ended = x.ended === true;   // v1.46 (review): the King met (his Lodestone lines stop), and the ending watched
       this.nodesDown = new Set(Array.isArray(x.nodes) ? x.nodes.filter(Number.isInteger) : []);   // v1.45 (review): a fallen node stays fallen after a reload or a co-op rebuild (its floor is gone)
       for (const b of this.bosses) if (b && b.parts) for (const q of b.parts) if (q.node && this.nodesDown.has(b.band * 10 + q.i)) { q.dead = q.done = true; q.hp = 0; }
       if (Array.isArray(x.cores)) this.cores = new Set(x.cores.filter(c => typeof c === 'string'));
@@ -1119,6 +1126,40 @@ const KGame = (() => {
     // Touching one: found (first time, experience), checkpoint, and full repair
     // while you stand by it. W (or up) on the ground next to it opens the rest panel.
     // v1.43: a golem that reaches a digger's remains hears the next of its band's lines (story order, whichever is found)
+    // v1.46 (plan step 6): the locks that act. A tide well's current carries up and out whoever lacks the Tide stone; a
+    // rune door opens, for good, when one wearing the Hollow crown comes to it; living thorn parts before one with the
+    // Root graft and closes behind once nobody is in the way. (Hardstone, magma wells and crystal panes need no tick.)
+    locksTick() {
+      const B = this.world.barriers; if (!B || !B.length) return;
+      const w = this.world, live = this.players.filter(p => !p.dead);
+      for (const b of B) {
+        if (b.kind === 'tide') {
+          const [x0, y0, x1, y1] = b.box;
+          for (const p of live) if (p.x > x0 - 2 && p.x < x1 + 2 && p.y > y0 && p.y - p.h < y1 && p.inWater && !this.has(p, 'tide')) { p.vy = Math.min(p.vy, -110); p.vx *= Math.exp(-3 * DT); }   // (rising at least 110 a second: an added push was eaten by the water's drag)
+          if (this.rand() < 0.25 && live.some(p => Math.abs(p.x - b.x) < 260 && Math.abs(p.y - b.y) < 200)) this.burst(x0 + this.rand() * (x1 - x0), y1 - this.rand() * (y1 - y0) * 0.9, 1, [[200, 225, 255], [170, 210, 255]], 50);
+        } else if (b.kind === 'rune' && !b.open) {
+          if (w.mat[b.cells[0]] !== M.RUNE) { b.open = true; continue; }   // (opened before this world was built again)
+          const p = live.find(q => this.has(q, 'crown') && Math.abs(q.x - b.x) < 16 && Math.abs(q.y - 8 - b.y) < 20); if (!p) continue;
+          b.open = true; w.building = true; for (const i of b.cells) { const x = i % w.w, y = (i / w.w) | 0; w.set(x, y, M.EMPTY); w.wakeAt(x, y); } w.building = false;
+          this.burst(b.x, b.y, 40, [[150, 160, 255], [255, 220, 140]], 120); this.sfx('stirs', b.x, b.y, 0.9); this.sfx('stone', b.x, b.y, 1.2); this.shake = Math.max(this.shake, 3);
+        } else if (b.kind === 'thorn') {
+          const near = live.filter(q => Math.abs(q.x - b.x) < 60 && Math.abs(q.y - b.y) < 50); if (!near.length && !b.parted) continue;
+          const T = this.time;
+          for (const p of near) if (this.has(p, 'graft')) for (const i of b.cells) {   // it parts round you, a little ahead of where you walk
+            const x = i % w.w, y = (i / w.w) | 0; if (w.mat[i] !== M.THORN || Math.abs(x + 0.5 - p.x) > p.w / 2 + 4 || y < p.y - p.h - 2 || y > p.y + 1) continue;
+            w.building = true; w.set(x, y, M.EMPTY); w.building = false; (b.parted = b.parted || new Map()).set(i, T);
+            if (this.rand() < 0.2) this.burst(x, y, 1, [[96, 140, 70], [150, 110, 70]], 40);
+          }
+          if (b.parted) for (const [i, t0] of b.parted) {   // and closes behind you
+            if (T - t0 < 1.2) continue; const x = i % w.w, y = (i / w.w) | 0;
+            if (this.actors.some(a => !a.dead && a.kind !== 'part' && Math.abs(x + 0.5 - a.x) < a.w / 2 + 2 && y >= a.y - a.h - 2 && y <= a.y + 1)) { b.parted.set(i, T - 0.9); continue; }
+            if (w.mat[i] === M.EMPTY) { w.building = true; w.set(x, y, M.THORN); w.building = false; }
+            b.parted.delete(i);
+          }
+          if (b.parted && !b.parted.size) b.parted = null;
+        }
+      }
+    }
     echoesTick() {
       const E = this.world.echoes; if (!E || !E.length) return;
       if (!this.heard) this.heard = new Set();
@@ -1153,7 +1194,7 @@ const KGame = (() => {
           this.found.add(l.id);
           this.events.push({ type: 'found', stone: l });
           // v1.43: in the second band, before he is met, the King speaks at each Lodestone found there, in order
-          if (this.world.deep && l.band === 1 && !this.defeated.has('hollowking')) { const n = this.world.lodestones.filter(q => q.band === 1 && this.found.has(q.id)).length - 1, K = KData.story.king; if (n >= 0 && n < K.length) this.events.push({ type: 'toast', kind: 'big', text: `${KData.bosses.hollowking.name}: “${K[n]}”` }); }
+          if (this.world.deep && l.band === 1 && !this.metKing && !this.defeated.has('hollowking')) { const n = this.world.lodestones.filter(q => q.band === 1 && this.found.has(q.id)).length - 1, K = KData.story.king; if (n >= 0 && n < K.length) this.events.push({ type: 'toast', kind: 'big', text: `${KData.bosses.hollowking.name}: “${K[n]}”` }); }
           this.sfx('stone', l.x, l.y);
           this.gainXp(p, KData.progression.lodestoneXp, 'Lodestone found');
         }
@@ -1209,6 +1250,7 @@ const KGame = (() => {
       this.updateParticles();
       this.updateProjectiles();
       if (!(this.stillT > 0)) for (const e of this.enemies) this.enemyTick(e);
+      this.locksTick();
       for (const a of this.actors) if (!a.asleep) this.physics(a);
       if (this.stillT > 0) this.stillT -= DT; else this.bossTick();
       this.tabletsTick();
@@ -1614,10 +1656,10 @@ const KGame = (() => {
         case 'blink': {
           const c0 = { x: p.x, y: p.y - p.h / 2 };
           let tx = p.x, ty = p.y;
-          const fx = w.ray(c0.x, c0.y, md.x, md.y, sp.dist + 2, m => FIXED_M(m)), lim = fx.hit ? Math.max(0, fx.dist - 2) : sp.dist;   // v2.0: never through bedrock
+          const mir = this.has(p, 'mirror'), fx = w.ray(c0.x, c0.y, md.x, md.y, sp.dist + 2, m => FIXED_M(m) && !(mir && m === M.PANE)), lim = fx.hit ? Math.max(0, fx.dist - 2) : sp.dist;   // v2.0: never through bedrock (v1.46: but through a crystal pane with the Mirror shard)
           for (let d = Math.min(sp.dist, lim); d > 0; d -= 1) {
             const x = p.x + md.x * d, y = p.y + md.y * d;
-            if (!this.collides(p, x, y) && !w.ray(c0.x, c0.y, md.x, md.y, d).hit) { tx = x; ty = y; break; }
+            if (!this.collides(p, x, y) && !w.ray(c0.x, c0.y, md.x, md.y, d, mir ? m => KData.materials[m].solid && m !== M.PANE : undefined).hit) { tx = x; ty = y; break; }
             if (!this.collides(p, x, y) && d < sp.dist * 0.5) { tx = x; ty = y; break; }
           }
           p.x = tx; p.y = ty; p.vx *= 0.3; p.vy = Math.min(p.vy, 0) * 0.3;
@@ -2941,7 +2983,7 @@ const KGame = (() => {
       }
       const say = key => { b.said = b.said || {}; if (b.said[key]) return; b.said[key] = true; this.events.push({ type: 'toast', kind: 'big', text: `${B.name}: “${H.lines[key]}”` }); };
       const set = s => { b.state = s; b.t = 0; };
-      if (!b.engaged) { b.engaged = true; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} opens its eyes` }); this.sfx('stirs', b.x, b.y, 1.4); set('hover'); b.cd = 2.5; say('wake'); }
+      if (!b.engaged) { b.engaged = true; this.metKing = true; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} opens its eyes` }); this.sfx('stirs', b.x, b.y, 1.4); set('hover'); b.cd = 2.5; say('wake'); }
       // the lamps: falling ones land and spill burning oil; water puts a lit one out
       const counts = this._hallCounts || (this._hallCounts = new Uint32Array(64));
       for (const l of b.parts) {
@@ -4088,8 +4130,9 @@ const KGame = (() => {
         // creatures are stone and sink slowly; the heavy ones sink faster.
         const sub = a.flying ? 0 : a.sub || 0, fl = a.kind === 'player' ? 0 : a.kind === 'dummy' ? 1 : (KData.enemies[a.kind] || {}).float || 0;
         if (a.flying) { a.vx *= Math.exp(-0.8 * DT); a.vy *= Math.exp(-0.8 * DT); }
-        else if (!a.noGravity) a.vy += PD.gravity * DT * (1 - sub * (WATER.lift + fl * WATER.floatLift));
-        if (sub > 0 && !this.has(a, 'diver')) { a.vx *= Math.exp(-WATER.dragX * sub * DT); a.vy *= Math.exp(-WATER.dragY * sub * DT); }
+        const tide = a.kind === 'player' && this.has(a, 'tide'), wsub = tide ? sub * 0.12 : sub;   // v1.46: the Tide stone: water hardly holds you up or slows you, so you sink and walk the bottom
+        if (!a.flying && !a.noGravity) a.vy += PD.gravity * DT * (1 - wsub * (WATER.lift + fl * WATER.floatLift));
+        if (sub > 0 && !this.has(a, 'diver')) { a.vx *= Math.exp(-WATER.dragX * wsub * DT); a.vy *= Math.exp(-WATER.dragY * wsub * DT); }
         if (sub > 0.3) {
           // creatures paddle after what they are chasing; a wake and bubbles show anything moving under water
           if (a.kind !== 'player' && a.kind !== 'dummy' && !a.grounded && a.state === 'chase' && a.dir) { const sw = (KData.enemies[a.kind] || {}).swim || WATER.paddle; a.vx += (a.dir * sw - a.vx) * Math.min(1, 2 * DT); }

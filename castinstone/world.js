@@ -1280,28 +1280,39 @@ const KWorld = (() => {
         // solid ground for the whole box: small pockets of air are allowed (they are filled), never liquid, built work or
         // fixed stone, and never as much open space as a tunnel crossing it would make (3% of the box)
         const solidBox = (x0, y0, x1, y1) => { let open = 0; const lim = 0.03 * (x1 - x0 + 1) * (y1 - y0 + 1); for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { if (xx < 8 || yy < 8 || xx >= w - 8 || yy >= h - 8) return false; const q = mat[yy * w + xx]; if (FIXED[q] || q === M.BRICK || q === M.WOOD || q === M.WATER || q === M.MAGMA || q === M.ACID || q === M.OIL) return false; if (!SOLID[q] && ++open > lim) return false; } return true; };
-        const clearOf = (x, y) => !this.lodestones.some(l => Math.hypot(l.x - x, l.y - y) < 170) && !(this.lairs || []).some(L => Math.hypot(L.x - x, (L.y - y) * 1.6) < L.rx + 140) && !boxes.some(B => x > B[0] - 60 && x < B[2] + 60 && y > B[1] - 60 && y < B[3] + 60);
-        const vault = (n, small) => {
-          const fy = this.floorBelow(Math.round(n.x), Math.round(n.y)); if (fy - n.y > n.ry + 6) return false;
-          const IW = small ? 20 : 24, IH = small ? 14 : 16, S = small ? 5 : 6;
+        let gap = 60;   // (how far a lock keeps from another)
+        const clearOf = (x, y) => !this.lodestones.some(l => Math.hypot(l.x - x, l.y - y) < 170) && !(this.lairs || []).some(L => Math.hypot(L.x - x, (L.y - y) * 1.6) < L.rx + 140) && !boxes.some(B => x > B[0] - gap && x < B[2] + gap && y > B[1] - gap && y < B[3] + gap);
+        // v1.46 (plan step 6): the same room in four kinds. Its walls (`wall`) and the face toward the chamber (`door`):
+        // hardstone throughout for the claws; dressed stone with a rune door for the crown; bedrock with a crystal pane
+        // for the mirror (the room shows through it); bedrock with a wall of living thorn for the graft
+        const KINDS = { hardstone: { power: 'claws', wall: M.HARDSTONE, door: M.HARDSTONE, name: 'sealed' }, rune: { power: 'crown', wall: M.SLAB, door: M.RUNE, name: 'rune vault' },
+          pane: { power: 'mirror', wall: M.BEDROCK, door: M.PANE, name: 'crystal vault' }, thorn: { power: 'graft', wall: M.BEDROCK, door: M.THORN, name: 'thorn vault' } };
+        const vault = (n, small, kind = 'hardstone', off = 0) => {   // (off: start that far along the chamber's floor from its middle)
+          const K = KINDS[kind], sx0 = Math.round(n.x + off);
+          const fy = this.floorBelow(sx0, Math.round(n.y)); if (fy - n.y > n.ry + 6) return false;
+          const IW = small ? (kind === 'hardstone' ? 20 : 16) : 24, IH = small && kind === 'hardstone' ? 14 : 16, S = small ? (kind === 'hardstone' ? 5 : 4) : 6;   // (v1.46: a small door's room still fits a golem, 15 tall)
           for (const side of R5() < 0.5 ? [-1, 1] : [1, -1]) {
-            let wx = Math.round(n.x), t = 0; const my = fy - 8;
+            let wx = sx0, t = 0; const my = fy - 8;
             while (t++ < 220 && !SOLID[mat[my * w + wx]]) wx += side;
             if (t >= 220) continue;
             const xa = wx, xb = wx + side * (2 * S + IW), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = fy - IH - S, y1 = fy + S - 1;
             if (!clearOf((x0 + x1) / 2, (y0 + y1) / 2) || !solidBox(x0, y0, x1, y1)) continue;
-            for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) mat[yy * w + xx] = M.HARDSTONE;
-            for (let yy = y0; yy <= y1; yy++) { let xx = xa - side, k = 0; while (k++ < 14 && SOLID[mat[yy * w + xx]] && !FIXED[mat[yy * w + xx]]) { mat[yy * w + xx] = M.HARDSTONE; xx -= side; } }   // the seal shows on the chamber's side
+            for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) mat[yy * w + xx] = K.wall;
+            if (kind === 'hardstone') { for (let yy = y0; yy <= y1; yy++) { let xx = xa - side, k = 0; while (k++ < 14 && SOLID[mat[yy * w + xx]] && !FIXED[mat[yy * w + xx]]) { mat[yy * w + xx] = M.HARDSTONE; xx -= side; } } }   // the seal shows on the chamber's side
+            else for (let yy = fy - IH; yy < fy; yy++) { let xx = xa - side, k = 0; while (k++ < 14 && SOLID[mat[yy * w + xx]] && !FIXED[mat[yy * w + xx]]) { mat[yy * w + xx] = M.EMPTY; xx -= side; } }   // (a door: the chamber's wall is cut back to it, so it shows)
+            const cells = [];
+            if (K.door !== K.wall) for (let yy = fy - IH; yy < fy; yy++) for (let k = 0; k < S; k++) { const i = yy * w + xa + side * k; mat[i] = K.door; cells.push(i); }
             const ix0 = Math.min(xa + side * S, xb - side * S), ix1 = Math.max(xa + side * S, xb - side * S);
             for (let yy = fy - IH; yy < fy; yy++) for (let xx = ix0; xx <= ix1; xx++) mat[yy * w + xx] = M.EMPTY;
-            addCache((ix0 + ix1) >> 1, fy, 'sealed', n); this.caches[this.caches.length - 1].sealed = 'claws';
+            addCache((ix0 + ix1) >> 1, fy, K.name, n); this.caches[this.caches.length - 1].sealed = K.power;
             boxes.push([x0 - 14, y0, x1 + 14, y1]);
-            this.barriers.push({ kind: 'hardstone', power: 'claws', x: xa, y: fy - IH / 2, band: n.band, cache: this.caches.length - 1 });
+            const B = { kind, power: K.power, x: xa, y: fy - IH / 2, band: n.band, cache: this.caches.length - 1 }; if (cells.length) B.cells = cells;
+            this.barriers.push(B);
             return true;
           }
           return false;
         };
-        const well = (n, small) => {
+        const well = (n, small, kind = 'magma') => {   // (v1.46: or a tide well: the same, full of water with a current up it, for the Tide stone)
           const IW = small ? 10 : 12, D = small ? 24 : 30, L = 4;
           for (let t = 0; t < 10; t++) {
             const px = Math.round(n.x + (R5() - 0.5) * n.rx * 1.2), fy = this.floorBelow(px, Math.round(n.y)); if (fy - n.y > n.ry + 6) continue;
@@ -1310,11 +1321,17 @@ const KWorld = (() => {
             if (!clearOf(px, fy + D / 2) || !solidBox(x0, fy, x1, y1)) continue;
             let level = true; for (let xx = x0 - 3; xx <= x1 + 3; xx++) if (Math.abs(this.floorBelow(xx, fy - 10) - fy) > (small ? 5 : 3)) level = false;
             if (!level) continue;
-            for (let yy = fy; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const inside = xx > x0 + L - 1 && xx < x1 - L + 1 && yy < fy + D; const i = yy * w + xx; if (inside) { mat[i] = yy < fy + 2 ? M.EMPTY : M.MAGMA; this.life[i] = yy < fy + 2 ? 0 : 255; } else { mat[i] = M.BEDROCK; this.life[i] = 0; } }
+            let wet = false; for (let yy = fy - 16; yy < fy; yy++) for (let xx = x0 - 3; xx <= x1 + 3; xx++) { const q = mat[yy * w + xx]; if (STATE[q] === ST.liquid) wet = true; }   // (v1.46: never under a pool, which pours in: a tide well under magma boiled away)
+            if (wet) continue;
+            const fill = kind === 'tide' ? M.WATER : M.MAGMA;
+            for (let yy = fy; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const inside = xx > x0 + L - 1 && xx < x1 - L + 1 && yy < fy + D; const i = yy * w + xx; if (inside) { mat[i] = yy < fy + 2 ? M.EMPTY : fill; this.life[i] = yy < fy + 2 || fill === M.WATER ? 0 : 255; } else { mat[i] = M.BEDROCK; this.life[i] = 0; } }
+            for (let yy = fy - 8; yy < fy; yy++) for (let xx = x0 + L; xx <= x1 - L; xx++) { const q = mat[yy * w + xx]; if (SOLID[q] && !FIXED[q]) mat[yy * w + xx] = M.EMPTY; }   // (v1.46: nothing overhangs its mouth; a lip of dirt caught a golem's head)
             for (const sx of [x0 - 2, x1 - 1]) for (let xx = sx; xx < sx + 4; xx++) for (let yy = fy - 3; yy < fy; yy++) if (!SOLID[mat[yy * w + xx]]) mat[yy * w + xx] = M.BEDROCK;   // a low kerb either side of the mouth, of the lining's stone (v1.38: brick this small crumbled)
-            addCache(px, fy + D, 'magma well', n); this.caches[this.caches.length - 1].sealed = 'ember';
+            addCache(px, fy + D, kind === 'tide' ? 'tide well' : 'magma well', n); this.caches[this.caches.length - 1].sealed = kind === 'tide' ? 'tide' : 'ember';
             boxes.push([x0, fy, x1, y1]); wellBoxes.push([x0, fy, x1, y1]);
-            this.barriers.push({ kind: 'magma', power: 'ember', x: px, y: fy + 4, band: n.band, cache: this.caches.length - 1 });
+            const B = { kind, power: kind === 'tide' ? 'tide' : 'ember', x: px, y: fy + 4, band: n.band, cache: this.caches.length - 1 };
+            if (kind === 'tide') B.box = [x0 + L, fy - 6, x1 - L, fy + D];   // where the current runs
+            this.barriers.push(B);
             return true;
           }
           return false;
@@ -1333,9 +1350,20 @@ const KWorld = (() => {
           for (const { n } of list) if (wells < 2 && well(n)) wells++;
           if (wells < 2) for (const { n } of more) if (wells < 2 && well(n)) wells++;
           if (wells < 2) for (const { n } of list.concat(more)) if (wells < 2 && well(n, true)) wells++;   // and last, a smaller well (v1.39: the hall moved the rooms, and two worlds lost their first band's wells)
+          // v1.46 (plan step 6): two of each of the other four locks a band (every band holds all six), the same way
+          // (in turns, one of each kind a round, so a band short of room is short evenly; then, if any kind still has fewer
+          // than two, a last pass that lets a lock stand closer to the others)
+          const got = { rune: 0, pane: 0, thorn: 0 }, tryOne = (kind, pool, small) => { for (const { n } of pool) if (vault(n, small, kind)) { got[kind]++; return true; } return false; };
+          for (let round = 0; round < 2; round++) for (const kind of ['rune', 'pane', 'thorn']) if (got[kind] <= round) tryOne(kind, list, false) || tryOne(kind, more, false) || tryOne(kind, list.concat(more), true);
+          const tryOff = kind => { for (const { n } of list.concat(more)) for (const f of [-0.5, 0.5]) if (vault(n, true, kind, f * n.rx)) { got[kind]++; return true; } return false; };
+          for (const kind of ['rune', 'pane', 'thorn']) if (got[kind] < 2) { gap = 24; while (got[kind] < 2 && (tryOne(kind, list.concat(more), true) || tryOff(kind))); gap = 60; }
+          { let k = 0; for (const { n } of list) if (k < 2 && well(n, false, 'tide')) k++;
+            if (k < 2) for (const { n } of more) if (k < 2 && well(n, false, 'tide')) k++;
+            if (k < 2) for (const { n } of list.concat(more)) if (k < 2 && well(n, true, 'tide')) k++;
+            if (k < 2) { gap = 24; for (const { n } of list.concat(more)) if (k < 2 && well(n, true, 'tide')) k++; gap = 60; } }
         }
         // a creature's home the stone or magma now covers is dropped (only those: one beside a vault, in the open, stays)
-        const inBox = (x, y) => boxes.some(B => x >= B[0] - 4 && x <= B[2] + 4 && y >= B[1] - 4 && y <= B[3] + 4), covered = (x, y) => { const q = this.get(Math.round(x), Math.round(y) - 3); return q === M.HARDSTONE || q === M.BEDROCK || q === M.MAGMA; };
+        const inBox = (x, y) => boxes.some(B => x >= B[0] - 4 && x <= B[2] + 4 && y >= B[1] - 4 && y <= B[3] + 4), covered = (x, y) => { const q = this.get(Math.round(x), Math.round(y) - 3); return q === M.HARDSTONE || q === M.BEDROCK || q === M.MAGMA || q === M.SLAB || q === M.RUNE || q === M.PANE || q === M.THORN || q === M.WATER; };
         this.enemyHomes = this.enemyHomes.filter(hm => !(inBox(hm.x, hm.y) && covered(hm.x, hm.y)) && !wellBoxes.some(B => hm.x >= B[0] - 8 && hm.x <= B[2] + 8 && hm.y >= B[1] - 10 && hm.y <= B[3]));   // v1.38 (review): and none over a well's mouth, where its creature would fall in
       }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
@@ -1355,11 +1383,11 @@ const KWorld = (() => {
           const all = nodes.map((n, k) => ({ n, k })).filter(({ n }) => n.band === b && !n.hub && !n.lair && !n.arrival);
           // passes, looser each time, until the band holds eight: as above; then a step less level and closer together;
           // then any chamber of the band (one with a room, a vault or a well, or near a Lodestone)
-          for (const [pool, tol, gap] of [[list, 2, 140], [list, 4, 100], [all, 5, 80]]) for (const { n } of pool) {
+          for (const [pool, tol, gap, wet] of [[list, 2, 140], [list, 4, 100], [all, 5, 80], [all, 5, 80, true]]) for (const { n } of pool) {   // (v1.46, review: dry floor first; only a last pass may use the bed of a pool)
             if (placed >= 8) break;
             const x = Math.round(n.x + (R6() - 0.5) * n.rx * 0.6), fy = this.floorBelow(x, Math.round(n.y));
-            if (fy - n.y > n.ry + 6 || this.echoes.some(e => Math.hypot(e.x - x, e.y - fy) < gap) || this.lodestones.some(l => Math.abs(l.x - x) < 40 && Math.abs(l.y - fy) < 40)) continue;
-            let flat = true; for (let xx = x - 6; xx <= x + 6; xx++) if (Math.abs(this.floorBelow(xx, fy - 6) - fy) > tol) flat = false;
+            if (fy - n.y > n.ry + 6 || this.solid(x, fy - 1) || this.echoes.some(e => Math.hypot(e.x - x, e.y - fy) < gap) || this.lodestones.some(l => Math.abs(l.x - x) < 40 && Math.abs(l.y - fy) < 40)) continue;
+            let flat = true; for (let xx = x - 6; xx <= x + 6; xx++) if (Math.abs(this.floorBelow(xx, fy - 6) - fy) > tol || (!wet && (this.get(xx, fy - 1) !== M.EMPTY || this.get(xx, fy - 6) !== M.EMPTY))) flat = false;
             if (!flat) continue;
             this.echoes.push({ id: this.echoes.length, x, y: fy, band: b });
             this.decor.push({ kind: 'art', name: 'remains', x: x - 6, y: fy - 5 });
