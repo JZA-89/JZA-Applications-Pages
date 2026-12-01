@@ -1594,13 +1594,54 @@ const KWorld = (() => {
       return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'hollowking', hall: { x0, x1, floor, roofMid: roof(cx) }, lamps };   // (World.hallRoof(hall, x) gives the roof's first open row)
     }
 
+    // v1.41 (plan step 4): the Heartroot's chamber, in place of a lake. A shaft 300 high, as wide as any arena, its walls
+    // veined with living wood and roots behind; three wooden floors one above another (L.chamber.tiers), each with a
+    // heart node set in a wall above it behind a ball of bark (L.nodes, with the bark's cells, which grow back); at the
+    // bottom a floor of rock, stairs of rock up to the gate's sill at both ends, and in the middle a pit of magma that
+    // never cools away, over which the heart itself hangs.
+    buildHeartChamber(n, s) {
+      const { w } = this, mat = this.mat;
+      n.lair = true; n.rx = Math.max(n.rx, 185); n.ry = Math.max(n.ry, 82);
+      n.x = Math.max(n.rx + 30, Math.min(w - n.rx - 30, n.x)); n.y = Math.max(n.ry + 40, Math.min(this.h - n.ry * 2 - 30, n.y));
+      const cx = Math.round(n.x), half = Math.round(n.rx * 0.97), floor = Math.round(n.y + n.ry * 0.6), top = floor - 300, x0 = cx - half, x1 = cx + half;
+      const doors = [];   // where the tunnels (dug before the arenas) meet its walls and roof: kept open
+      for (let x = x0 - 4; x <= x1 + 4; x++) for (let y = top - 4; y < top; y++) if (mat[y * w + x] === M.EMPTY) doors.push(y * w + x);
+      for (let y = top; y < floor; y++) for (let k = 1; k <= 4; k++) for (const x of [x0 - k, x1 + k]) if (mat[y * w + x] === M.EMPTY) doors.push(y * w + x);
+      for (let x = x0; x <= x1; x++) for (let y = top; y < floor; y++) { const i = y * w + x; mat[i] = M.EMPTY; this.life[i] = 0; }
+      for (let x = x0 - 4; x <= x1 + 4; x++) for (let y = floor; y < floor + 12; y++) { mat[y * w + x] = M.ROCK; this.life[y * w + x] = 0; }
+      // living wood in veins over the walls and roof
+      for (let y = top; y < floor - 20; y++) for (const [a, b2] of [[x0, x0 + 7], [x1 - 7, x1]]) for (let x = a; x <= b2; x++) if (noise(x, y, 7, s + 411) > 0.48) mat[y * w + x] = M.WOOD;
+      for (let x = x0; x <= x1; x++) for (let y = top; y < top + 5; y++) if (noise(x, y, 7, s + 412) > 0.42) mat[y * w + x] = M.WOOD;
+      for (const i of doors) mat[i] = M.EMPTY;
+      // the pit of magma under the heart, and stairs of rock up to the gate's sill at both ends
+      for (let x = cx - 60; x <= cx + 60; x++) for (let y = floor; y < floor + 8; y++) { const i = y * w + x; mat[i] = M.MAGMA; this.life[i] = 255; }
+      for (const side of [-1, 1]) for (let st = 0; st < 3; st++) { const hgt = 18 - st * 6; for (let k = 0; k < 11; k++) { const x = side < 0 ? x0 + st * 11 + k : x1 - st * 11 - k; for (let y = floor - hgt; y < floor; y++) mat[y * w + x] = M.ROCK; } }
+      // three floors of planks, and a node over each in the wall (sides in turn), in a ball of bark
+      const tiers = [floor - 240, floor - 160, floor - 80], nodes = [];
+      tiers.forEach((ty, i) => {
+        for (let x = x0; x <= x1; x++) for (let y = ty; y < ty + 4; y++) mat[y * w + x] = M.WOOD;
+        const side = i % 2 ? 1 : -1, nx = side < 0 ? x0 + 7 : x1 - 7, ny = ty - 30, bark = [];
+        for (let y = ny - 11; y <= ny + 11; y++) for (let x = nx - 11; x <= nx + 11; x++) {
+          const d = Math.hypot(x - nx, y - ny); if (d > 11 || x < x0 - 3 || x > x1 + 3) continue;
+          const i2 = y * w + x;
+          if (d <= 2.5) { mat[i2] = M.EMPTY; continue; }
+          mat[i2] = M.WOOD; bark.push(i2);
+        }
+        nodes.push({ x: nx, y: ny, side, tier: i, bark });
+      });
+      const deco = this._hallDecor = this._hallDecor || [];
+      for (let k = 0; k < 7; k++) deco.push({ kind: 'vine', x: Math.round(x0 + 30 + k * (half * 2 - 60) / 6), y0: top + 4, y1: floor - 2, seed: s + k * 31, w: 5 + (k % 3) * 2 });
+      return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'heartroot', chamber: { x0, x1, floor, top, tiers }, nodes };
+    }
+
     // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------
     // Lodestones, eight a band: band 1's first is the waking hall's; then where each band is entered, one by each arena's
     // door, and the rest along the main ways and through the band, 250 apart, never near the arena or the floor.
     placeDeepStones(nodes, stoneIn, dry) {
       if (this.lodestones[0]) this.lodestones[0].band = 0;
       const D = KData.deep, far = (b, sp) => this.lodestones.every(l => Math.hypot(l.x - sp.x, l.y - sp.y) >= 250);
-      const ok = (b, sp) => sp && sp.y < this.bandTop(b) + D.band - D.floor - 90 && !this.lairs.some(L => Math.abs(sp.x - L.x) < L.rx * 1.2 + 120 && sp.y > L.y - L.ry * 2.4 && sp.y < L.y + L.ry * 2.4) && far(b, sp);
+      const ok = (b, sp) => sp && sp.y < this.bandTop(b) + D.band - D.floor - 90 && !this.lairs.some(L => Math.abs(sp.x - L.x) < L.rx * 1.2 + 120 && sp.y > L.y - L.ry * 2.4 && sp.y < L.y + L.ry * 2.4)
+        && !this.lairs.some(L => L.chamber && sp.x > L.chamber.x0 - 70 && sp.x < L.chamber.x1 + 70 && sp.y > L.chamber.top - 50 && sp.y < L.chamber.floor + 30) && far(b, sp);   // (v1.41: nor in the Heartroot's tall shaft)
       for (let b = 0; b < 3; b++) {
         const L = this.lairs[b], mine = n => n.band === b && !n.hub && !n.lair, toL = n => Math.hypot(n.x - L.x, n.y - L.y);
         const order = [...nodes.filter(n => mine(n) && n.arrival), ...nodes.filter(n => mine(n) && n.way != null).sort((p, q) => toL(p) - toL(q)).slice(0, 3),
@@ -1615,6 +1656,7 @@ const KWorld = (() => {
           if (n.arrival) l.arrival = true; else if (!door && n.way != null && toL(n) < 700) { l.door = true; door = true; }
           this.lodestones.push(l);
         }
+        if (!door) { const near = this.lodestones.filter(l => l.band === b && !l.arrival).sort((p, q) => toL(p) - toL(q))[0]; if (near && toL(near) < 800) near.door = true; }   // v1.41: when no stone on the main way lies near (the Heartroot's tall shaft keeps them off), the band's nearest
       }
       if (this.lodestones[0]) this.lodestones[0].band = 0;
     }
@@ -1763,7 +1805,7 @@ const KWorld = (() => {
       }
       for (const n of nodes) { n.dist = Math.hypot(n.x - hub.x, n.y - hub.y); n.biome = this.regionAt(n.x, n.y, s); }
       // the arenas: a lair each, at the size the fights were tuned in
-      this.lairs = this.lairs.map(n => Object.assign(KData.acts[n.band].boss === 'hollowking' ? this.buildThroneHall(n, s) : this.buildLair(n, s, KData.acts[n.band].boss), { band: n.band }));   // v1.39: the Hollow King in his throne hall
+      this.lairs = this.lairs.map(n => Object.assign(KData.acts[n.band].boss === 'hollowking' ? this.buildThroneHall(n, s) : KData.acts[n.band].boss === 'heartroot' ? this.buildHeartChamber(n, s) : this.buildLair(n, s, KData.acts[n.band].boss), { band: n.band }));   // v1.39: the Hollow King in his throne hall
       this.lair = this.lairs[0];
       return { hub, nodes, edges, lairNode: null };
     }
@@ -1821,11 +1863,12 @@ const KWorld = (() => {
       // cell within `shell` of the hall or the lake becomes bedrock if it is solid, and below the lake's surface even if
       // it is open (so nothing reaches the lake from beneath); the ledges inside and the ways in above the lake stay
       for (const L of this.lairs) {
-        const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S - 2), x1 = Math.ceil(L.x + L.rx * 1.2 + S + 2), y0 = Math.floor(L.y - L.ry * 1.2 - S - 2), y1 = Math.ceil(L.y + L.ry * 1.9 + S + 2);
-        const inside = L.hall ? (x, y) => x >= L.hall.x0 - 3 && x <= L.hall.x1 + 3 && y >= World.hallRoof(L.hall, x) - 3 && y < L.hall.floor + 4   // v1.39: the throne hall's own outline, its vault, end walls and paving included (v1.40, review: it was a box, which left the vault and stairs unshelled)
+        const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S - 2), x1 = Math.ceil(L.x + L.rx * 1.2 + S + 2), y0 = Math.floor(Math.min(L.y - L.ry * 1.2, L.chamber ? L.chamber.top : 1e9) - S - 6), y1 = Math.ceil(L.y + L.ry * 1.9 + S + 2);   // (v1.41: up to the chamber's roof)
+        const HB = L.hall || L.chamber;   // (v1.41: the Heartroot's chamber is shelled the same way)
+        const inside = HB ? (x, y) => x >= HB.x0 - 3 && x <= HB.x1 + 3 && y >= World.hallRoof(HB, x) - 3 && y < HB.floor + 4   // v1.39: the throne hall's own outline, its vault, end walls and paving included (v1.40, review: it was a box, which left the vault and stairs unshelled)
           : (x, y) => { const ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry, bex = (x - L.x) / (L.rx * 0.9), bey = (y - (L.y + L.ry * 0.8)) / (L.ry * 0.9); return ex * ex + ey * ey < 1.12 || bex * bex + bey * bey < 1.05; };
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, core = new Uint8Array(bw * bh), near = new Uint8Array(bw * bh);
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (inside(x, y) && (L.hall || mat[i] === M.EMPTY || permMagma(i))) core[(y - y0) * bw + x - x0] = 1; }   // (a hall: all of it, brickwork too, so the shell wraps the brick)
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (inside(x, y) && (HB || mat[i] === M.EMPTY || permMagma(i))) core[(y - y0) * bw + x - x0] = 1; }   // (a hall: all of it, brickwork too, so the shell wraps the brick)
         // grow the hall's open space outwards by `shell` cells, with a ragged edge
         for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
           if (!core[y * bw + x]) continue;
@@ -1834,7 +1877,7 @@ const KWorld = (() => {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || !near[(y - y0) * bw + x - x0]) continue;
           const i = y * w + x, m = mat[i];
-          if (permMagma(i) || (L.hall && m === M.BRICK)) continue;   // (v1.39: the hall's brickwork stays brick)
+          if (permMagma(i) || (L.hall && m === M.BRICK) || (L.chamber && (m === M.WOOD || m === M.ROCK) && inside(x, y))) continue;   // (v1.39: the hall's brickwork stays brick)
           if (y >= L.surface - 1) { if (!inside(x, y) || m === M.ROCK) set(x, y, M.BEDROCK); continue; }
           if (!inside(x, y) && SOLID[m]) set(x, y, M.BEDROCK);
         }
@@ -1915,7 +1958,7 @@ const KWorld = (() => {
 
   World.REACH_X = 14; World.REACH_Y = 15;   // chunks either side of a golem that are simulated (448 x 416 cells: past the edge of any screen)
   // v1.40: the throne hall's roof, from its numbers alone (the first open row under the vault's bricks at x)
-  World.hallRoof = (H, x) => { const cx = (H.x0 + H.x1) / 2, half = (H.x1 - H.x0) / 2, f = (Math.max(H.x0, Math.min(H.x1, x)) - cx) / half; return Math.round(H.floor - 112 - 40 * Math.sqrt(Math.max(0, 1 - f * f))); };
+  World.hallRoof = (H, x) => { if (H.top != null) return H.top; const cx = (H.x0 + H.x1) / 2, half = (H.x1 - H.x0) / 2, f = (Math.max(H.x0, Math.min(H.x1, x)) - cx) / half; return Math.round(H.floor - 112 - 40 * Math.sqrt(Math.max(0, 1 - f * f))); };
   World.MIN_PIECE = 48;   // a loose piece of dirt smaller than this (about 8 x 6) crumbles
   World.STONE_HALF = 36;   // half the width of a Lodestone's platform
   return { World, makeRng, ST, STATE, SOLID, CONDUCT };

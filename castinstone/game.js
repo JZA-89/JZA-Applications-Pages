@@ -790,7 +790,7 @@ const KGame = (() => {
       stats.attack = B.attack + B.perLevel.attack * lv; stats.defence = B.defence + B.perLevel.defence * lv;
       const hp = Math.round(B.hp * (1 + B.perLevel.hp * lv));
       if (L.boss !== 'emberwyrm') {   // the King and the Heartroot hang in the air over the lake; x, y are their middle
-        const x = L.x, y = L.surface - 44;
+        const x = L.x, y = L.surface - (L.chamber ? 30 : 44);   // (v1.41: the heart low over its pit)
         return { kind: 'boss', type: L.boss, boss: true, band, lair: L, level, x, y, vx: 0, vy: 0, w: 30, h: 36, segR: 16, home: { x, y }, hp, maxHp: hp, stats, dead: false, state: 'idle', t: 0, flash: 0,
           engaged: false, shut: L.boss === 'heartroot', awayT: 0, touchT: 0, cd: 2, n: 0, strikes: [], trail: [{ x, y }], facing: 1, lastHurt: -9 };
       }
@@ -821,6 +821,7 @@ const KGame = (() => {
     bossTick() { for (const b of this.bosses) if (b && !b.dead) { this._lair = b.lair; this.oneBossTick(b); } this._lair = null; }
     oneBossTick(b) {
       if (b.type === 'hollowking') return b.lair.hall ? this.hallKingTick(b) : this.kingTick(b);
+      if (b.type === 'heartroot' && b.lair.chamber) return this.chamberHeartTick(b);
       if (b.type === 'heartroot') return this.heartTick(b);
       const B = KData.bosses[b.type], L = b.lair, w = this.world;
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
@@ -2175,6 +2176,7 @@ const KGame = (() => {
       if (a.kind === 'boss' && (this.sealsLeft(a.band) > 0 || !a.engaged)) return;   // sealed, or (v1.01) not yet woken: it could be killed from outside its lair, where it never fights back
       if (a.kind === 'part') {   // v1.39: a lamp or a root string of the King's: only while he fights; water puts a lamp out instead of hurting it
         const o = a.owner; if (!o || o.dead || !o.engaged) return;
+        if (a.node && this.barkLeft(a) > KData.bosses.heartroot.chamber.barkLeft) { if (this.time - (a.markAt ?? -9) > 0.8) { a.markAt = this.time; this.fx.push({ kind: 'num', x: a.x, y: a.y - a.h - 2, val: 0, t: 0, T: 0.8, color: [150, 150, 170] }); } return; }   // v1.41: still in its bark
         if (a.lamp && spell && spell.includes('water')) { if (a.lit) { a.lit = false; this.burst(a.x, a.y - 5, 8, [[220, 226, 240], [170, 180, 200]], 50); this.sfx('splash', a.x, a.y, 0.6); } return; }
       }
       if (a.kind === 'boss' && a.shut) amount *= KData.bosses[a.type].shut;   // the Heartroot, closed
@@ -2194,7 +2196,7 @@ const KGame = (() => {
       }
       this._aff = 1;
       amount = this.damage(src || null, a, amount, spell);
-      if (a.kind === 'boss' && a.lair && a.lair.hall) { const hm = this.hallMul(a); if (!hm) { if (this.time - (a.markAt ?? -9) > 0.8) { a.markAt = this.time; this.fx.push({ kind: 'num', x: a.x, y: a.y - a.h / 2 - 4, val: 0, t: 0, T: 0.8, color: [150, 150, 170] }); } return; } amount *= hm; }   // v1.39: the lamps shield him
+      if (a.kind === 'boss' && a.lair && (a.lair.hall || a.lair.chamber)) { const hm = a.lair.hall ? this.hallMul(a) : this.chamberMul(a); if (!hm) { if (this.time - (a.markAt ?? -9) > 0.8) { a.markAt = this.time; this.fx.push({ kind: 'num', x: a.x, y: a.y - a.h / 2 - 4, val: 0, t: 0, T: 0.8, color: [150, 150, 170] }); } return; } amount *= hm; }   // v1.39: the lamps shield him
       // an aimed shot that lands on a creature's weak spot does half as much again
       const at = this._at; this._at = null; this._spot = false;
       if (at && at.a === a && src && src.kind === 'player' && a.kind !== 'player' && a.kind !== 'dummy' && amount > 0 && this.onWeakSpot(a, at.x, at.y, at.dx, at.dy)) { amount *= KData.weakSpot.mul; this._spot = true; this.sfx('spot', a.x, a.y, 0.8); }
@@ -2667,6 +2669,105 @@ const KGame = (() => {
     // turn, each shown first: seeds lobbed to burst round you; a vine that lashes the whole width of the
     // lair at the height it marks (jump it, or be elsewhere); and a pulse that throws everyone near it
     // away. After each attack it opens for a few seconds, and that is when it can really be hurt.
+    // v1.41 (plan step 4): the Heartroot in its chamber (KData.bosses.heartroot.chamber). While any of its three nodes
+    // lives it cannot be hurt; a node is reached by burning or breaking its bark (which grows back); a node's fall brings
+    // down the floor of planks under it, so the fight goes down; with two down the walls weep oil; with all three down
+    // the heart beats, open for a moment on each beat. Its seeds, lash and pulse go on throughout, reaching up the shaft.
+    chamberParts(b) {
+      const H = KData.bosses.heartroot.chamber;
+      return b.lair.nodes.map((n, i) => ({ kind: 'part', node: true, name: 'Node', i, owner: b, x: n.x, y: n.y + 3, w: 6, h: 7, vx: 0, vy: 0,
+        hp: Math.round(b.maxHp * H.nodeHp), maxHp: Math.round(b.maxHp * H.nodeHp), level: b.level, stats: KData.baseStats(), dead: false, lastHurt: -9, aff: { fire: 1.5 } }));
+    }
+    barkLeft(node) {   // the bark still round a node (wood, or wood still burning)
+      const w = this.world, n = node.owner.lair.nodes[node.i]; let c = 0;
+      for (const i of n.bark) { const m = w.mat[i]; if (m === M.WOOD || m === M.EMBER) c++; }
+      return c;
+    }
+    chamberMul(b) { return (b.parts || []).some(q => q.node && !q.dead) ? 0 : 1; }
+    chamberHeartTick(b) {
+      const B = KData.bosses[b.type], H = B.chamber, L = b.lair, C = L.chamber, w = this.world;
+      if (!b.parts) b.parts = this.chamberParts(b);
+      b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
+      for (const k of ['wetT', 'slowT', 'burnT']) if (b[k] > 0) b[k] -= DT;
+      for (const q of b.parts) { if (q.dead) continue; for (const k of ['wetT', 'slowT']) if (q[k] > 0) q[k] -= DT; if (q.burnT > 0) { q.burnT -= DT; if (b.engaged) this.hurt(q, 6 * DT, 0, 0, 'burn', q.burnBy && !q.burnBy.dead ? q.burnBy : null, 'fire+fire'); } }
+      const inside = q => (q.x > C.x0 - 6 && q.x < C.x1 + 6 && q.y > C.top - 20 && q.y <= C.floor + 2) || (b.hitBy === q && this.time - (b.hitAt ?? -9) < 1.5);
+      const near = this.players.filter(q => !q.dead && inside(q));
+      let p = null, best = 1e9;
+      for (const q of near) { const d = Math.hypot(q.x - b.x, q.y - b.y); if (d < best) { best = d; p = q; } }
+      if (!p) { b.awayT += DT; if (b.engaged && b.awayT > B.reset) { b.engaged = false; b.hp = b.maxHp; b.state = 'idle'; b.shut = true; b.lash = null; } return; }   // (a node once fallen stays fallen: its floor is gone)
+      b.awayT = 0;
+      const seals = this.sealsLeft(b.band);
+      if (seals > 0) { if (this.time - (b.sealSaid ?? -99) > 25) { b.sealSaid = this.time; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} sleeps under its seals. ${seals === 1 ? 'One champion still stands' : seals + ' champions still stand'}.` }); } return; }
+      const set = s => { b.state = s; b.t = 0; };
+      if (!b.engaged) { b.engaged = true; b.shut = true; this.events.push({ type: 'toast', kind: 'big', text: `${B.name} begins to beat` }); this.sfx('stirs', b.x, b.y, 1.4); set('hover'); b.cd = 1.8; }
+      // the bark grows back round every living node
+      b.growT = (b.growT || 0) + DT;
+      if (b.growT >= H.regrowEvery) {
+        b.growT = 0;
+        for (const q of b.parts) if (q.node && !q.dead) { const bark = L.nodes[q.i].bark; for (let k = 0; k < H.regrowCells; k++) { const i = bark[(this.rand() * bark.length) | 0], x = i % w.w, y = (i / w.w) | 0; if (w.mat[i] === M.EMPTY && !this.players.some(pl => !pl.dead && this.inBox(pl, x + 0.5, y + 0.5, 1))) w.set(x, y, M.WOOD); } }
+      }
+      // a node's fall brings its floor down
+      let down = 0;
+      for (const q of b.parts) if (q.node && q.dead) {
+        down++;
+        if (q.done) continue;
+        q.done = true; const ty = C.tiers[L.nodes[q.i].tier];
+        for (let x = C.x0; x <= C.x1; x++) for (let y = ty; y < ty + 4; y++) if (w.get(x, y) === M.WOOD) w.set(x, y, this.rand() < 0.25 ? M.FIRE : M.EMPTY);
+        this.burst(q.x, q.y, 30, [[255, 120, 110], [150, 60, 50]], 160); this.sfx('crumble', L.x, ty, 1.4); this.sfx('stirs', b.x, b.y, 1.2); this.shake = Math.max(this.shake, 8);
+      }
+      // two down: the walls weep oil
+      if (down >= 2) { b.sapT = (b.sapT || 0) + DT; if (b.sapT >= H.sapEvery) { b.sapT = 0; for (let k = 0; k < 6; k++) { const side = this.rand() < 0.5, x = side ? C.x0 + 1 + ((this.rand() * 4) | 0) : C.x1 - 1 - ((this.rand() * 4) | 0), y = Math.round(C.floor - 150 + this.rand() * 120); if (w.get(x, y) === M.EMPTY) w.set(x, y, M.OIL); } } }
+      // all three down: it beats, open for a moment on each beat
+      const rage = b.hp < b.maxHp * B.rageAt;
+      if (down >= b.parts.filter(q => q.node).length) {
+        const cyc = rage ? H.beatRage : H.beat, was = b.shut;
+        b.beatT = ((b.beatT || 0) + DT) % cyc; b.shut = b.beatT > H.open;
+        if (was && !b.shut) { this.fx.push({ kind: 'ring', x: b.x, y: b.y, r0: 6, r1: 40, t: 0, T: 0.3, color: [255, 120, 110] }); this.sfx('stirs', b.x, b.y, 0.6); }
+      } else b.shut = true;
+      b.facing = 1;
+      b.y = b.home.y + KMath.sin(this.time * 1.4) * 3;
+      switch (b.state) {
+        case 'hover': if ((b.cd -= DT) <= 0) { b.n++; const far = Math.hypot(p.x - b.x, p.y - b.y) > B.pulseRadius * 1.3; set(far && b.n % 3 === 2 ? 'lash' : ['seeds', 'lash', 'pulse'][b.n % 3]); b.sent = 0; this.sfx('warnWarden', b.x, b.y, 1.1); } break;
+        case 'seeds': {
+          const n = B.seeds + (rage ? 3 : 0);
+          if (b.sent < n && b.t > 0.5 + b.sent * 0.28) {
+            b.sent++; const q = near[b.sent % near.length] || p, tx = q.x + (this.rand() - 0.5) * 70 + q.vx * 0.4, up = Math.max(0, b.y - q.y), v = this.lobAt(b.x, b.y, tx, q.y - 4, Math.max(190, Math.sqrt(2 * 380 * (up + 30)) * 1.15), 380);
+            this.projectiles.push({ kind: 'boulder', sp: { power: B.seedPower, knock: 180, dig: 3, rubble: 0, vis: 1, splash: 14 }, key: 'earth+fire', owner: b, x: b.x, y: b.y, vx: v.vx, vy: v.vy, g: 380, age: 0 });
+            this.sfx('earth', b.x, b.y, 0.5);
+          }
+          if (b.sent >= n && b.t > 0.5 + n * 0.28 + 0.6) { b.cd = rage ? 1.0 : 1.6; set('hover'); }
+          break;
+        }
+        case 'lash': {
+          const count = rage ? 3 : 2;
+          if (!b.lash && b.sent < count) { b.lash = { y: p.y - 6, t: B.lashWarn }; b.sent++; }
+          if (b.lash) {
+            const s = b.lash, x0 = C.x0, x1 = C.x1; s.t -= DT;
+            if (s.t > 0) { if (((s.t * 12) | 0) !== (((s.t + DT) * 12) | 0)) this.fx.push({ kind: 'beam', x0, y0: s.y, x1, y1: s.y, t: 0, T: 0.12, color: [110, 200, 110], wide: 0.6 }); }
+            else {
+              this.fx.push({ kind: 'beam', x0, y0: s.y, x1, y1: s.y, t: 0, T: 0.22, color: [200, 255, 190], wide: 2.6 });
+              for (const q of near) if (Math.abs((q.y - q.h / 2) - s.y) < B.lashHalf + q.h / 2) this.hurt(q, B.lashPower, Math.sign(q.x - b.x || 1) * 200, -120, 'slam', b, 'earth+earth');
+              this.sfx('whoosh', b.x, s.y, 1); this.shake = Math.max(this.shake, 4); b.lash = null;
+            }
+          } else if (b.sent >= count) { b.cd = rage ? 1.0 : 1.6; set('hover'); }
+          break;
+        }
+        case 'pulse': {
+          const R = B.pulseRadius * (rage ? 1.25 : 1);
+          if (((b.t * 6) | 0) !== (((b.t - DT) * 6) | 0)) this.fx.push({ kind: 'ring', x: b.x, y: b.y, r0: R, r1: R, t: 0, T: 0.2, color: [255, 120, 110] });
+          if (b.t > B.pulseWind) {
+            for (const q of this.players) { if (q.dead) continue; const dx = q.x - b.x, dy = (q.y - q.h / 2) - b.y, d = Math.hypot(dx, dy) || 1; if (d < R) this.hurt(q, B.pulsePower, dx / d * B.pulseKnock, dy / d * B.pulseKnock * 0.6, 'blast', b); }
+            this.fx.push({ kind: 'ring', x: b.x, y: b.y, r0: 8, r1: R, t: 0, T: 0.3, color: [255, 170, 150] });
+            this.sfx('explosion', b.x, b.y, 1); this.shake = Math.max(this.shake, 5);
+            b.cd = rage ? 1.0 : 1.6; set('hover');
+          }
+          break;
+        }
+        default: set('hover');
+      }
+      b.trail[0].x = b.x; b.trail[0].y = b.y;
+      if (b.touchT <= 0) for (const q of this.players) if (!q.dead && Math.abs(q.x - b.x) < (q.w + b.w) / 2 - 3 && Math.abs((q.y - q.h / 2) - b.y) < (q.h + b.h) / 2 - 3) { this.hurt(q, B.contact, Math.sign(q.x - b.x || 1) * B.knock, -120, 'touch', b); b.touchT = B.touchCd; }
+    }
     heartTick(b) {
       const B = KData.bosses[b.type], L = b.lair, w = this.world;
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);

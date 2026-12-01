@@ -1034,6 +1034,15 @@ const KRender = (() => {
       const cx = this.cam.x, cy = this.cam.y, VW = V.w, VH = V.h;
       const line = (x0, y0, x1, y1, r, g, bl, a, wd) => { const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))); for (let k = 0; k <= n; k++) { const x = Math.round(x0 + (x1 - x0) * k / n - cx), y = Math.round(y0 + (y1 - y0) * k / n - cy); if (x < -2 || y < -2 || x > VW + 2 || y > VH + 2) continue; for (let d = 0; d < (wd || 1); d++) this.plot(x + d, y, r, g, bl, a); } };
       const LAMP = ['.kkk.', 'kyoyk', 'koyok', 'kyoyk', '.kkk.'];
+      for (const L of w.lairs) if (L.chamber && L.x + L.rx > cx - 40 && L.x - L.rx < cx + VW + 40 && L.chamber.floor > cy - 20 && L.chamber.top < cy + VH + 20) {
+        // v1.41: the Heartroot's nodes: a red glow in the bark while they live, dark once broken
+        const b = (game.bosses || []).find(q => q && q.lair === L), t = game.time;
+        L.nodes.forEach((n, i) => {
+          const q = b && b.parts && b.parts[i], dead = (q && q.dead) || !b, f = dead ? 0 : 0.8 + 0.2 * Math.sin(t * 3 + i * 2);
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { if (dx * dx + dy * dy > 5) continue; const c = dead ? [60, 30, 30] : dx * dx + dy * dy <= 1 ? [255, 200, 180] : [230, 70, 60]; this.plot(Math.round(n.x + dx - cx), Math.round(n.y + dy - cy), c[0], c[1], c[2]); }
+          if (!dead) this.light(n.x, n.y, 34, [255, 90, 70], 0.55 * f);
+        });
+      }
       for (const L of w.lairs) {
         if (!L.hall || L.x + L.rx < cx - 40 || L.x - L.rx > cx + VW + 40 || L.hall.floor < cy - 20 || L.hall.floor - 180 > cy + VH) continue;
         const b = (game.bosses || []).find(q => q && q.lair === L), parts = b && b.parts, t = game.time;
@@ -1210,6 +1219,13 @@ const KRender = (() => {
                 buf[o] = emb ? pack(200, 166, 90) : pack(c[0] * sh | 0, c[1] * sh | 0, c[2] * sh | 0);
               }
             }
+          }
+        } else if (d.kind === 'vine') {
+          // v1.41: a root running down the Heart Chamber's back wall, wavering, darker at its edges
+          const sx0 = d.x - cx; if (sx0 > VW + 12 || sx0 < -12 - d.w || d.y1 < cy || d.y0 > cy + VH) continue;
+          for (let y = Math.max(d.y0, cy); y <= Math.min(d.y1, cy + VH - 1); y++) {
+            const off = Math.round(Math.sin(y * 0.045 + d.seed) * 6 + Math.sin(y * 0.11 + d.seed * 2) * 2), vy = y - cy;
+            for (let i = 0; i < d.w; i++) { const vx = sx0 + off + i, o = vy * VW + vx; if (vx < 0 || vx >= VW || kind[o] !== 2) continue; const e = i === 0 || i === d.w - 1, g = hash(d.x + i, y >> 2, 117) < 0.18 ? 0.8 : 1; buf[o] = pack((e ? 70 : 112) * g | 0, (e ? 34 : 52) * g | 0, (e ? 30 : 42) * g | 0); }
           }
         } else if (d.kind === 'art') {
           const A = ART[d.name]; if (!A) continue;

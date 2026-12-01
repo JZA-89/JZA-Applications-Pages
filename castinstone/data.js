@@ -513,7 +513,14 @@ const KData = (() => {
     desc: 'The cave\'s own heart, hanging over its lake. Shut, it shrugs off most of what you throw. After each attack it opens for a few seconds: that is when to hit it. Fire hurts it most.',
     hp: 1250, attack: 16, defence: 16, perLevel: { hp: 0.3, attack: 2, defence: 1 }, rageAt: 0.5, reset: 8, xpMul: 20, shardsMul: 60,
     shut: 0.3, openTime: 2.4, seeds: 4, seedPower: 22, lashWarn: 0.85, lashPower: 26, lashHalf: 7, pulseWind: 1.1, pulseRadius: 95, pulsePower: 18, pulseKnock: 330,
-    contact: 22, knock: 220, touchCd: 0.9, affinity: { fire: 1.5, water: 0.7 } };
+    contact: 22, knock: 220, touchCd: 0.9, affinity: { fire: 1.5, water: 0.7 },
+    // v1.41 (plan step 4): in its chamber (the deep world). While any of its three nodes lives it cannot be hurt; a node
+    // can be hurt only once most of its bark is burnt or broken away (barkLeft: cells of bark still round it), and the
+    // bark grows back (regrowCells every regrowEvery s). A node's fall brings down the floor under it. With two down the
+    // walls weep oil (sapEvery). With all three down the heart beats: open for `open` s of every `beat` (rage: beatRage),
+    // shut (x shut) between.
+    chamber: { desc: 'The root\'s heart, hanging over its pit. While any of its three nodes lives, nothing touches it. Burn the bark from a node to reach it. Then it beats, and opens on each beat. Fire hurts it most.',
+      nodeHp: 0.06, barkLeft: 30, regrowEvery: 0.4, regrowCells: 3, sapEvery: 1.4, beat: 2.0, beatRage: 1.5, open: 0.75 } };
 
   // Weak spots: an aimed shot (not a blast or a burst) that lands there does `mul` times the damage.
   // Upright creatures: the top `topPart` of the body. Four-footed and burrowing ones: the front `frontPart`.

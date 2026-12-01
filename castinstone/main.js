@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.40';
+  const VERSION = 'v1.41';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -767,7 +767,8 @@
       const status = game.statusText(a);
       if (a.kind === 'player') return [`You (${KData.golems[a.skin].name}) · Level ${a.level}`, `${hp}. Mana ${Math.round(a.mana)} of ${a.maxMana}.`];
       if (a.kind === 'dummy') return ['Training dummy', `${hp}. Heals when left alone.`];
-      if (a.kind === 'boss') { const B = KData.bosses[a.type]; return [`${B.name} · Level ${a.level}`, `${hp}.${status} ${a.lair && a.lair.hall && B.hall ? B.hall.desc : B.desc}`]; }   // v1.40: the throne hall's own words in the deep world
+      if (a.kind === 'boss') { const B = KData.bosses[a.type]; return [`${B.name} · Level ${a.level}`, `${hp}.${status} ${a.lair && a.lair.hall && B.hall ? B.hall.desc : a.lair && a.lair.chamber && B.chamber ? B.chamber.desc : B.desc}`]; }   // v1.40: the throne hall's own words in the deep world
+      if (a.kind === 'part' && a.node) return ['A heart node', game.barkLeft(a) > KData.bosses.heartroot.chamber.barkLeft ? 'Deep in its bark.' : 'Bare to the air.'];
       if (a.kind === 'part') return [a.lamp ? 'A lamp of the King\'s' : 'The root\'s string', a.lamp ? (a.lit ? 'Burning. While it burns, he cannot be hurt.' : 'Out.') : 'It holds him up. Fire cuts it fastest.'];
       const E = KData.enemies[a.kind];
       if (E) return [`${a.elite ? 'Elite ' : ''}${E.name} · Level ${a.level}`, `${hp}.${status} ${E.desc || ''}`.trim()];
