@@ -410,6 +410,9 @@ const KGame = (() => {
     openCache(p, c) {
       const T = KData.treasure, RU = KData.runes;
       this.opened.add(c.id);
+      const SU = this.world.surprises;   // v1.51: the bait's plank is pulled away; the dam breaks
+      if (SU && SU.bait && SU.bait.cache === c.id) { const w = this.world; w.building = true; for (const i of SU.bait.plank) if (w.mat[i] === M.WOOD) { w.put(i, M.EMPTY); } w.building = false; this.sfx('crumble', c.x, c.y - 20, 1.3); this.shake = Math.max(this.shake, 4); }
+      if (SU && SU.dam && SU.dam.cache === c.id) { const w = this.world; w.building = true; for (const i of SU.dam.cells) if (w.mat[i] === M.BRICK) w.put(i, M.EMPTY); w.building = false; this.sfx('crumble', c.x, c.y, 1.5); this.sfx('splash', c.x, c.y, 1.2); this.shake = Math.max(this.shake, 6); }
       const shards = T.shards(c.level) * (c.sealed ? 3 : 1);   // v1.37: behind a barrier, three times the shards, the best grade and always a tome
       p.shards = (p.shards || 0) + shards;
       // a runestone a grade better than a drop would usually be; deep caches may hold the Crucible
@@ -786,7 +789,7 @@ const KGame = (() => {
       this.applyStats(p);
       return true;
     }
-    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], metKing: !!this.metKing, ended: !!this.ended, nodes: this.bosses.flatMap(b => b && b.parts ? b.parts.filter(q => q.node && q.dead).map(q => b.band * 10 + q.i) : []), played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
+    saveExtra() { return { opened: [...this.opened], defeated: [...this.defeated], cores: [...this.cores], read: [...this.read], heard: [...(this.heard || [])], metKing: !!this.metKing, ended: !!this.ended, darkDone: !!this.darkDone, nodes: this.bosses.flatMap(b => b && b.parts ? b.parts.filter(q => q.node && q.dead).map(q => b.band * 10 + q.i) : []), played: Math.round(this.played), deaths: this.deaths, kills: this.kills, regen: this.regen,
       slain: this.enemies.filter(e => e.dead && !e.champion).map(e => [e.id, Math.round(e.backT ?? KData.cave.returnAfter)]) }; }   // the dead and how long until each comes back
     // Easy or hard: whether health comes back by itself (the pause page's switch). One setting for the cave, shared in co-op.
     setRegen(p, on) { this.regen = !!on; }
@@ -805,9 +808,10 @@ const KGame = (() => {
       if (Array.isArray(x.opened)) this.opened = new Set(x.opened.filter(Number.isInteger));
       if (Array.isArray(x.read)) this.read = new Set(x.read.filter(Number.isInteger));
       this.heard = new Set(Array.isArray(x.heard) ? x.heard.filter(id => Number.isInteger(id) && this.world.echoes && this.world.echoes[id]) : []);
-      if (Array.isArray(x.defeated)) this.defeated = new Set(x.defeated.filter(id => KData.bosses[id] || (typeof id === 'string' && id.startsWith('champ:'))));
+      if (Array.isArray(x.defeated)) this.defeated = new Set(x.defeated.filter(id => KData.bosses[id] || (typeof id === 'string' && (id.startsWith('champ:') || id === 'golem:hollow'))));
+      for (const e of this.enemies) if (e.kind === 'hollow' && this.defeated.has('golem:hollow')) { e.dead = true; e.hp = 0; e.gone = true; }
       for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }
-      this.metKing = x.metKing === true; this.ended = x.ended === true;   // v1.46 (review): the King met (his Lodestone lines stop), and the ending watched
+      this.metKing = x.metKing === true; this.ended = x.ended === true; this.darkDone = x.darkDone === true;   // v1.46 (review): the King met (his Lodestone lines stop), and the ending watched
       this.nodesDown = new Set(Array.isArray(x.nodes) ? x.nodes.filter(Number.isInteger) : []);   // v1.45 (review): a fallen node stays fallen after a reload or a co-op rebuild (its floor is gone)
       for (const b of this.bosses) if (b && b.parts) for (const q of b.parts) if (q.node && this.nodesDown.has(b.band * 10 + q.i)) { q.dead = q.done = true; q.hp = 0; }
       if (Array.isArray(x.cores)) this.cores = new Set(x.cores.filter(c => typeof c === 'string'));
@@ -1252,6 +1256,41 @@ const KGame = (() => {
         }
       }
     }
+    // v1.51 (plan step 8): the dark, and the Burrower (world.buildSurprises). The bait and the dam act in openCache.
+    surprisesTick() {
+      const S = this.world.surprises; if (!S) return;
+      const live = this.players.filter(p => !p.dead);
+      if (S.dark && !this.darkDone && live.some(p => Math.hypot(p.x - S.dark.x, p.y - S.dark.y) < S.dark.r)) {
+        this.darkDone = true; for (const d of S.dark.lamps) d.lit = 0;
+        this.sfx('stirs', S.dark.x, S.dark.y, 1.2); this.shake = Math.max(this.shake, 2);
+        for (const d of S.dark.lamps) this.burst(d.x, d.y, 4, [[70, 70, 80], [40, 40, 50]], 30);
+      }
+      if (this.darkDone && S.dark) for (const d of S.dark.lamps) d.lit = 0;
+      for (const B of S.burrows) {
+        const inside = live.filter(p => Math.hypot(p.x - B.x, p.y - B.y) < B.r);
+        if (!inside.length) { B.t = 0; B.warn = null; continue; }
+        B.t = (B.t || 0) + DT;
+        if (!B.warn && B.t > 7) {   // it has noticed: the ground shakes where one of you stands
+          const q = inside[(this.rand() * inside.length) | 0];
+          B.warn = { x: q.x, y: this.world.floorBelow(Math.round(q.x), Math.round(q.y - 6)), t: 0 };
+          this.sfx('stirs', q.x, q.y, 1.4);
+        }
+        if (B.warn) {
+          const W = B.warn; W.t += DT; this.shake = Math.max(this.shake, 1 + W.t * 2);
+          if (this.rand() < 0.5) this.burst(W.x + (this.rand() - 0.5) * 40, W.y, 2, [[184, 140, 128], [132, 84, 100]], 80);
+          if (live.some(p => this.has(p, 'crown')) && ((W.t * 6) | 0) !== (((W.t - DT) * 6) | 0)) this.fx.push({ kind: 'ring', x: W.x, y: W.y - 6, r0: 30, r1: 30, t: 0, T: 0.18, color: [180, 170, 255] });   // the Hollow crown shows where
+          if (W.t > 2.4) {
+            const w = this.world, hardBy = p => { for (let y = Math.round(p.y - p.h); y <= p.y + 1; y++) for (let x = Math.round(p.x - p.w / 2 - 3); x <= p.x + p.w / 2 + 3; x++) if (w.get(x, y) === M.HARDSTONE) return true; return false; };
+            w.explode(W.x, W.y - 2, 12);
+            this.fx.push({ kind: 'ring', x: W.x, y: W.y - 6, r0: 6, r1: 36, t: 0, T: 0.35, color: [220, 180, 150] });
+            this.burst(W.x, W.y - 6, 40, [[184, 140, 128], [132, 84, 100], [90, 70, 80]], 220);
+            for (const p of live) if (Math.hypot(p.x - W.x, (p.y - p.h / 2) - (W.y - 6)) < 30 && !hardBy(p)) this.hurt(p, p.maxHp * 0.4, Math.sign(p.x - W.x || 1) * 220, -320, 'slam');
+            this.sfx('explosion', W.x, W.y, 1.3); this.shake = Math.max(this.shake, 8);
+            B.warn = null; B.t = 0;
+          }
+        }
+      }
+    }
     echoesTick() {
       const E = this.world.echoes; if (!E || !E.length) return;
       if (!this.heard) this.heard = new Set();
@@ -1348,6 +1387,7 @@ const KGame = (() => {
       this.tabletsTick();
       this.lodestonesTick();
       this.echoesTick();
+      this.surprisesTick();
       this.lootTick();
       this.treasureTick();
       for (const d of this.dummies) this.dummyTick(d);
@@ -2474,6 +2514,7 @@ const KGame = (() => {
       }
       this.sfx('crumble', a.x, a.y - a.h / 2, a.kind === 'player' ? 1.2 : 0.8);
       a.dead = true; a.hp = 0;
+      if (a.kind === 'hollow') a.gone = true;   // (v1.51: the other golem does not come back)
       if (a.kind !== 'player' && a.kind !== 'dummy') a.backT = Math.round(KData.cave.returnAfter * (1 + (this.rand() - 0.5) * 2 * KData.cave.returnJitter));   // 6 to 10 minutes
       // experience to whoever hit it last (hazards a player caused count for 8 s)
       if (a.kind !== 'player' && a.kind !== 'dummy' && a.lastHitBy && this.time - a.lastHitAt < 8 && !a.lastHitBy.dead)
@@ -2488,6 +2529,11 @@ const KGame = (() => {
         const by = a.burnBy;
         if (this.has(by, 'm:wildfire')) { let o = null, d = 60; for (const e of this.enemies) if (e !== a && !e.dead && !e.asleep) { const dd = Math.hypot(e.x - a.x, e.y - a.y); if (dd < d) { d = dd; o = e; } } if (o) { o.burnT = Math.max(o.burnT || 0, 3); o.burnBy = by; } }
         if (this.has(by, 'm:pyre')) { const w = this.world; for (let k = 0; k < 40; k++) { const an = k / 40 * Math.PI * 2, x = Math.round(a.x + Math.cos(an) * (6 + (k % 3) * 3)), y = Math.round(a.y - a.h / 2 + Math.sin(an) * (6 + (k % 3) * 3)); if (w.get(x, y) === M.EMPTY) w.set(x, y, M.FIRE); } this.sfx('fireball', a.x, a.y, 0.8); }
+      }
+      if (a.kind === 'hollow' && !this.defeated.has('golem:hollow')) {   // v1.51: the other golem: its look, and a Legendary runestone
+        this.defeated.add('golem:hollow'); const q = a.lastHitBy || this.players[0], RU = KData.runes, r = this.makeRune(a.level + 1, { tier: 3 });
+        if (q.inventory.length < RU.bag) { r.fresh = 1; q.inventory.push(r); } else this.dropRune(a.x, a.y - a.h / 2, r);
+        this.events.push({ type: 'toast', kind: 'big', text: `The hollow golem falls still · ${RU.types[r.type].name} (Legendary) · its look is yours` }); this.events.push({ type: 'hollow' }); this.events.push({ type: 'save' });
       }
       if (a.champion) this.defeat('champ:' + a.kind);   // v1.01: however it fell
       if (a.champion && a.lastHitBy) {
@@ -3495,6 +3541,24 @@ const KGame = (() => {
       return false;
     }
 
+    // v1.51 (plan step 8): the other golem. It keeps about 70 from you, faces you, and every 1.5 s its eyes flare for
+    // half a second (the warning), then it casts: a fan of three stone shards at you, or a lobbed boulder, in turn. It
+    // jumps what it cannot walk over. Beaten, it gives a Legendary runestone and its look (the Hollow finish) for good.
+    tick_hollow(e, E, p, aware, see, set, slow, w) {
+      e.t += DT;
+      if (!p || !aware) { e.vx *= Math.exp(-6 * DT); return; }
+      const dx = p.x - e.x, d = Math.abs(dx); e.facing = Math.sign(dx) || e.facing;
+      const want = d > E.keep + 20 ? Math.sign(dx) : d < E.keep - 20 ? -Math.sign(dx) : 0;
+      e.vx += (want * E.walk * slow - e.vx) * Math.min(1, 6 * DT);
+      if (want && e.grounded && this.collides(e, e.x + want * 3, e.y - 1)) e.vy = -230;
+      if (e.state !== 'windup' && e.t > E.every) { set('windup'); e.cast = (e.cast || 0) + 1; this.sfx('warnWarden', e.x, e.y, 0.7); }
+      if (e.state === 'windup' && e.t > E.wind) {
+        const cy = e.y - e.h * 0.6, an = Math.atan2((p.y - p.h / 2) - cy, dx);
+        if (e.cast % 2) { for (const k of [-0.18, 0, 0.18]) this.shard(e, e.x + e.facing * 5, cy, an + k, E.shardSpeed, E.power, 220); this.sfx('spear', e.x, e.y, 0.8); }
+        else { const v = this.lobAt(e.x, cy, p.x, p.y - 4, 200, 380); this.projectiles.push({ kind: 'boulder', sp: { power: E.power * 1.3, knock: 180, dig: 3, rubble: 2, vis: 1 }, key: 'earth+earth', owner: e, x: e.x, y: cy, vx: v.vx, vy: v.vy, g: 380, age: 0 }); this.sfx('earth', e.x, e.y, 0.7); }
+        set('patrol'); e.t = 0;
+      }
+    }
     // Glowmoth: drifts near home; aware, it hovers off to one side above you,
     // glows (the warning), swoops, then flutters away.
     tick_moth(e, E, p, aware, see, set, slow, w) {
@@ -4075,7 +4139,7 @@ const KGame = (() => {
       this._backT = 1;
       const far = (x, y) => this.players.every(p => p.dead || Math.abs(p.x - x) > KData.cave.returnClear || Math.abs(p.y - y) > KData.cave.returnClear);
       for (const e of this.enemies) {
-        if (!e.dead || e.champion) continue;
+        if (!e.dead || e.champion || e.gone) continue;   // (v1.51: nor the other golem)
         if (e.backT == null) e.backT = KData.cave.returnAfter;
         if (e.backT > 0) e.backT -= 1;
         if (e.backT <= 0 && far(e.home.x, e.home.y)) { this.respawnCrawler(e); e.backT = null; }

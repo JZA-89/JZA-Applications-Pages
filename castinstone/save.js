@@ -7,7 +7,7 @@
    broken save never replaces a good one. */
 
 const KSave = (() => {
-  const KEY = KData.deepMode ? 'castinstone.save.v29' : 'castinstone.save.v14';   // v1.50: landmarks (v1.47 to v1.49: v28, champion lairs; v1.46: v27, the other four locks; v1.45: v26, heart chamber fixes; v1.44: v25, forge fixes; v1.43: v24, the story in the cave; v1.42: v23, the drowned forge; v1.41: v22, the heart chamber; v1.40: v21; v1.39: v20, the throne hall; v1.38: v19; v1.37: v18, vaults and wells; v1.36: v17, rooms and dead ends; v1.35: v16, the labyrinth; v1.31 to v1.34: v15); v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
+  const KEY = KData.deepMode ? 'castinstone.save.v30' : 'castinstone.save.v14';   // v1.51: surprises (v1.50: v29, landmarks; v1.47 to v1.49: v28, champion lairs; v1.46: v27, the other four locks; v1.45: v26, heart chamber fixes; v1.44: v25, forge fixes; v1.43: v24, the story in the cave; v1.42: v23, the drowned forge; v1.41: v22, the heart chamber; v1.40: v21; v1.39: v20, the throne hall; v1.38: v19; v1.37: v18, vaults and wells; v1.36: v17, rooms and dead ends; v1.35: v16, the labyrinth; v1.31 to v1.34: v15); v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
   const VERSION = 1;
 
   // a golem's progress (also what a guest brings to a co-op game, and takes home)
@@ -17,6 +17,7 @@ const KSave = (() => {
       level: p.level, xp: p.xp, points: p.points, alloc: p.alloc, queue: p.queue, known: p.known, skin: p.skin,
       runes: p.runes || null, inventory: p.inventory || null, shards: p.shards || 0, bought: p.bought || 0,
       mxp: p.mxp, rank: p.rank, fork: p.fork,   // v1.48: element mastery
+      hollow: !!p.hollow,   // v1.51: the Hollow finish
     };
   }
   function serialize(game) {
@@ -58,6 +59,7 @@ const KSave = (() => {
     p.queue = q.filter(e => typeof e === 'string' && Object.prototype.hasOwnProperty.call(KData.elements, e)).slice(0, KData.recipe.max);   // v1.02: own names only ('constructor' passed and froze the save)
     if (Array.isArray(s.known)) p.known = [...new Set(s.known.filter(k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(KData.specials, k)))];
     if (Number.isInteger(s.skin)) p.skin = num(s.skin, 0, KData.golems.length - 1, 0);
+    p.hollow = s.hollow === true;
     const RU = KData.runes;
     const okRune = r => r && typeof r.type === 'string' && Object.prototype.hasOwnProperty.call(RU.types, r.type) && Number.isInteger(r.tier) && r.tier >= 0 && r.tier < RU.tiers.length && Number.isFinite(r.level)
       ? Object.assign({ id: String(r.id || ''), type: r.type, tier: r.tier, level: num(r.level, 1, 99, 1) }, r.fresh ? { fresh: 1 } : null) : null;
@@ -118,7 +120,7 @@ const KSave = (() => {
   function load() {
     let t = null;
     try { t = localStorage.getItem(KEY); } catch (e) { return null; }
-    try { for (let v = 1; v < 14; v++) localStorage.removeItem('castinstone.save.v' + v); localStorage.removeItem('castinstone.save.v15'); localStorage.removeItem('castinstone.save.v16'); localStorage.removeItem('castinstone.save.v17'); localStorage.removeItem('castinstone.save.v18'); localStorage.removeItem('castinstone.save.v19'); localStorage.removeItem('castinstone.save.v20'); localStorage.removeItem('castinstone.save.v21'); localStorage.removeItem('castinstone.save.v22'); localStorage.removeItem('castinstone.save.v23'); localStorage.removeItem('castinstone.save.v24'); localStorage.removeItem('castinstone.save.v25'); localStorage.removeItem('castinstone.save.v26'); localStorage.removeItem('castinstone.save.v27'); localStorage.removeItem('castinstone.save.v28'); } catch (e) {}
+    try { for (let v = 1; v < 14; v++) localStorage.removeItem('castinstone.save.v' + v); localStorage.removeItem('castinstone.save.v15'); localStorage.removeItem('castinstone.save.v16'); localStorage.removeItem('castinstone.save.v17'); localStorage.removeItem('castinstone.save.v18'); localStorage.removeItem('castinstone.save.v19'); localStorage.removeItem('castinstone.save.v20'); localStorage.removeItem('castinstone.save.v21'); localStorage.removeItem('castinstone.save.v22'); localStorage.removeItem('castinstone.save.v23'); localStorage.removeItem('castinstone.save.v24'); localStorage.removeItem('castinstone.save.v25'); localStorage.removeItem('castinstone.save.v26'); localStorage.removeItem('castinstone.save.v27'); localStorage.removeItem('castinstone.save.v28'); localStorage.removeItem('castinstone.save.v29'); } catch (e) {}
     if (!t) return null;
     let g = null;
     try { g = restore(JSON.parse(t)); } catch (e) { g = null; }

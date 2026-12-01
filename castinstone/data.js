@@ -426,6 +426,8 @@ const KData = (() => {
   // The second cave's creatures (the Sunless Deep). Like the four above, the generator never places them:
   // the game turns the first cave's kinds into them (acts[1].remix).
   Object.assign(enemies, {
+    hollow: { name: 'The hollow golem', desc: 'A golem that woke before you and went hollow. It fights as you do: it keeps its distance, and its eyes flare before each spell.', w: 9, h: 15, hp: 140, attack: 14, defence: 12,
+      walk: 44, keep: 70, every: 1.5, wind: 0.5, shardSpeed: 190, power: 18, affinity: { lightning: 1.3, earth: 0.8 }, xp: 4, perLevel: { hp: 0.16, attack: 0.1, defence: 0.06 }, spawn: { weights: [0, 0, 0], from: 99 } },
     shade: { name: 'Shade', float: 0.5, desc: 'Fades out and steps out of the air behind you, then slashes. Watch for the shimmer where it will appear. Weak to fire.', w: 9, h: 13, hp: 74, attack: 13, defence: 6,
       walk: 40, blinkEvery: 3.2, fade: 0.5, behind: 16, power: 20, knock: 170, affinity: { fire: 1.4, earth: 0.7 }, xp: 1.3, spawn: { weights: [0, 0, 0], from: 99 } },
     urchin: { name: 'Glass urchin', float: -0.2, desc: 'Rolls slowly towards you, swells, and throws spines in every direction. Keep your distance or get under cover. Weak to water.', w: 11, h: 9, hp: 70, attack: 11, defence: 10,

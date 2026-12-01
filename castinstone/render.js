@@ -656,7 +656,7 @@ const KRender = (() => {
       this.drawLodestones(game, game.time);
       this.drawSleepers(game, opt);
       for (const d of game.dummies) this.drawDummy(d);
-      for (const e of game.enemies) if (!e.asleep && !e.dead) { if (e.kind === 'crawler') this.drawCrawler(e, game.time); else this.drawEnemy(e, game.time); }
+      for (const e of game.enemies) if (!e.asleep && !e.dead) { if (e.kind === 'crawler') this.drawCrawler(e, game.time); else if (e.kind === 'hollow') this.drawHollow(e, game); else this.drawEnemy(e, game.time); }
       this.drawHall(game);   // v1.39: the throne hall's lamps, threads and root strings
       for (const b of game.bosses || []) if (b && !b.dead) this.drawBoss(b, game);
       for (const pl of game.players) this.drawGolem(pl, game.time, opt.reduced);
@@ -976,6 +976,7 @@ const KRender = (() => {
           else if (ch === 'R') col = e1 || S.empty;
           else if (ch === 'c') col = mix || STONE.s;
           else col = STONE[ch];
+          if (opts.hollow && !(ch === 'L' || ch === 'R')) col = ch === 'e' || ch === 'c' ? [180, 150, 255] : [col[0] * 0.42 + 30, col[1] * 0.4 + 24, col[2] * 0.46 + 46];   // v1.51: hollowed
           if (opts.flashSlots && (ch === 'L' || ch === 'R')) col = opts.flashSlots;
           if (opts.asleep) {   // a golem never woken, or not yet: dull, eyes dark, lichen creeping over it (asleep: 0 to 1, how overgrown)
             col = ch === 'L' || ch === 'R' || ch === 'c' || ch === 'e' || ch === 'g' ? [26, 22, 30] : [col[0] * 0.62, col[1] * 0.62, col[2] * 0.66];
@@ -1026,6 +1027,13 @@ const KRender = (() => {
       return P;
     }
 
+    drawHollow(e, game) {   // v1.51: the other golem: your own look, hollowed (ash and violet), its eyes flaring before a spell
+      const me = game.players[game.me || 0] || game.players[0], skin = me ? me.skin || 0 : 0, S = SKINS[skin] || SKINS[0];
+      const ox = Math.round(e.x - this.cam.x) - (S.W >> 1), oy = Math.round(e.y - this.cam.y) - S.H;
+      const warn = e.state === 'windup' ? 0.5 + 0.5 * Math.sin((e.t || 0) * 40) : 0;
+      this.plotGolem(skin, ox, oy, e.facing < 0, [null, null], { hollow: true, flash: e.flash > 0, flashSlots: [170 + 85 * warn, 140 + 60 * warn, 255] });
+      this.light(e.x, e.y - 10, 18, [170, 140, 255], 0.35 + 0.4 * warn);
+    }
     drawGolem(p, time, reduced) {
       if (p.dead) return;
       const S = SKINS[p.skin] || SKINS[0];
@@ -1039,7 +1047,7 @@ const KRender = (() => {
       let flashSlots = null;
       if (p.slotFlash > 0) flashSlots = p.slots[0] && p.slots[1] ? [255, 255, 255] : [255, 120, 90];
       if (p.eyes) flashSlots = p.eyes;   // the intro: eyes alight
-      this.plotGolem(p.skin, ox, oy, p.facing < 0, p.slots, { chipped, flash: p.flash > 0, flashSlots, asleep: p.asleep, seed: 5, pose: reduced || p.asleep ? null : this.golemPose(p, time) });
+      this.plotGolem(p.skin, ox, oy, p.facing < 0, p.slots, { chipped, flash: p.flash > 0, flashSlots, asleep: p.asleep, seed: 5, hollow: !!p.hollow, pose: reduced || p.asleep ? null : this.golemPose(p, time) });
     }
 
     // The Emberwyrm: a chain of basalt plates with glowing cracks, and a head

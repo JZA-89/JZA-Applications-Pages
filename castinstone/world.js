@@ -1440,6 +1440,7 @@ const KWorld = (() => {
       for (const L of this.lairs || []) if (L.chamber) { const C = L.chamber; this.enemyHomes = this.enemyHomes.filter(hm => !(hm.x > C.x0 - 8 && hm.x < C.x1 + 8 && hm.y > C.top - 8 && hm.y < C.floor + 4)); }
       if (this.deep) this.buildChampionLairs();   // v1.47 (plan step 6)
       if (this.deep) this.buildLandmarks();   // v1.50 (plan step 8)
+      if (this.deep) this.buildSurprises();   // v1.51 (plan step 8)
       if (this.deep) this.layBedrock();   // v2.0: last, so nothing made after it can cut through
       if (this.hallPiers) { this.decor.push(...this.hallPiers); delete this.hallPiers; }
       this.changed = new Uint8Array(this.cw * this.ch); // chunks changed since generation (for saving)
@@ -1952,6 +1953,83 @@ const KWorld = (() => {
           break;
         } }
     }
+
+    // v1.51 (plan step 8): the planned surprises (what each does is in game.surprisesTick and openCache).
+    //   The bait (first band): a rich cache in a dead end under a heap of loose earth held up on a plank. Opening it pulls
+    //     the plank away and the earth comes down.
+    //   The dam (first band): a room of water held back by a brick dam; a cache stands on the dam, and opening it breaks
+    //     the dam and floods the way beyond, for good.
+    //   The dark (second band): a chamber hung with lamps; the first time a golem comes in, every one goes out at once.
+    //   The Burrower (first and second bands, two places each): something huge moves through the earth there. A golem who
+    //     stays in one is hunted: the ground shakes where it stands, then the thing bursts up through it. Standing on or
+    //     against hardstone, which it cannot pass, is safe; each place has two patches of it in its floor.
+    buildSurprises() {
+      const { w, mat } = this, R = makeRng(this.seed ^ 0x5b7a15), D = KData.deep;
+      const at = (x, y) => mat[y * w + x], put = (x, y, m) => { const i = y * w + x; if (FIXED[mat[i]]) return i; mat[i] = m; this.life[i] = 0; return i; };
+      this.surprises = { bait: null, dam: null, dark: null, burrows: [] };
+      // the bait: a dead end of the first band, its cache under a plank with earth piled on it to the roof
+      for (const c of this.caches.filter(q => !q.sealed && !q.dam && this.bandAt(q.y) === 0 && q.y > this.bandTop(0) + 200).sort((a, b) => (a.dead != null ? 0 : 1) - (b.dead != null ? 0 : 1) || a.id - b.id)) {   // (a dead end's first)
+        const x0 = c.x - 15, x1 = c.x + 15, py = c.y - 20;
+        let clear = true; for (let y = py - 50; y < c.y; y++) for (let x = x0 - 2; x <= x1 + 2; x++) if (FIXED[at(x, y)] || STATE[at(x, y)] === ST.liquid) clear = false;
+        let roof = py - 1; while (roof > py - 60 && !SOLID[at(c.x, roof)]) roof--;
+        if ((this.echoes || []).some(e => e.x > x0 - 12 && e.x < x1 + 12 && e.y > py - 64 && e.y < c.y + 4)) clear = false;   // (never over the diggers' remains)
+        if (!clear || roof <= py - 60 || roof > py - 6) continue;
+        const plank = []; for (let x = x0; x <= x1; x++) for (let y = py; y < py + 3; y++) plank.push(put(x, y, M.WOOD));
+        for (let y = roof + 1; y < py; y++) for (let x = x0; x <= x1; x++) if (at(x, y) === M.EMPTY) put(x, y, M.EARTH);
+        for (let y = py + 3; y < c.y; y++) for (let x = c.x - 6; x <= c.x + 6; x++) if (SOLID[at(x, y)] && !FIXED[at(x, y)]) put(x, y, M.EMPTY);   // room under it
+        c.bait = true; c.level += 3; this.surprises.bait = { cache: c.id, plank, x: c.x, y: py };
+        break;
+      }
+      // the dam: a room in the first band's lower half, water to the left of a brick wall, a cache on the wall
+      for (const n of this.nodes.filter(q => q.band === 0 && !q.hub && !q.lair && q.rx >= 26 && q.y > this.bandTop(0) + D.band * 0.4).sort((a, b) => (b.rx - a.rx) || (a.x - b.x))) {
+        const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
+        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 0, 64, 44, 4, true)) continue;
+        for (let y = fy - 46; y < fy; y++) for (let xx = x - 66; xx <= x + 66; xx++) { const ex = (xx - x) / 64, ey = (y - fy) / 44; if (ex * ex + ey * ey < 1) put(xx, y, M.EMPTY); }
+        for (let y = fy; y < fy + 6; y++) for (let xx = x - 62; xx <= x + 62; xx++) if (!SOLID[at(xx, y)]) put(xx, y, M.ROCK);
+        const dx = x + 18, top = fy - 26, dam = [];
+        for (let y = top; y < fy; y++) for (let xx = dx; xx < dx + 5; xx++) dam.push(put(xx, y, M.BRICK));
+        for (let y = top + 3; y < fy; y++) for (let xx = x - 64; xx < dx; xx++) { const ex = (xx - x) / 64, ey = (y - fy) / 44; if (ex * ex + ey * ey < 1 && at(xx, y) === M.EMPTY) put(xx, y, M.WATER); }
+        const ci = this.caches.length; this.caches.push({ id: ci, x: dx + 2, y: top, kind: 'dam', level: this.levelAt(dx, top) + 2, dam: true });
+        this.surprises.dam = { cache: ci, cells: dam, x: dx + 2, y: top };
+        this.landmarks.push({ kind: 'dam', band: 0, x, y: fy, half: 64 });
+        break;
+      }
+      // the dark: a chamber of the second band hung with six lamps
+      for (const n of this.nodes.filter(q => q.band === 1 && !q.hub && !q.lair && q.rx >= 34 && q.y > this.bandTop(1) + 150 && q.y < this.bandTop(1) + D.band * 0.7).sort((a, b) => b.rx - a.rx)) {
+        const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
+        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, 50, 30, 4)) continue;
+        const lamps = [];
+        for (let k = -2.5; k <= 2.5; k += 1) { const lx = Math.round(x + k * Math.min(22, n.rx * 0.35)); let y = fy - 12; while (y > fy - 90 && !SOLID[at(lx, y)]) y--; if (y <= fy - 90 || y > fy - 26 || FIXED[at(lx, y)]) continue; put(lx, y, M.WOOD); const d = { kind: 'lamp', x: lx, y: y + 9, hold: [lx, y], lit: 1, darkLamp: true }; this.decor.push(d); lamps.push(d); }
+        if (lamps.length < 4) continue;
+        this.surprises.dark = { x, y: fy, r: Math.max(60, n.rx + 30), lamps };
+        break;
+      }
+      // the other golem (second band): a room of its own, where it stands as if asleep
+      for (const n of this.nodes.filter(q => q.band === 1 && !q.hub && !q.lair && q.rx >= 24 && q.y > this.bandTop(1) + D.band * 0.3 && q.y < this.bandTop(1) + D.band * 0.8).sort((a, b) => b.rx - a.rx)) {
+        const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
+        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, 70, 44, 4) || (this.champLairs || []).some(L => Math.hypot(L.x - x, L.y - fy) < 300)) continue;
+        for (let y = fy - 46; y < fy; y++) for (let xx = x - 72; xx <= x + 72; xx++) { const ex = (xx - x) / 70, ey = (y - fy) / 44; if (ex * ex + ey * ey < 1) put(xx, y, M.EMPTY); }
+        for (let y = fy; y < fy + 6; y++) for (let xx = x - 68; xx <= x + 68; xx++) if (!SOLID[at(xx, y)]) put(xx, y, M.SLAB);
+        this.enemyHomes.push({ x, y: fy, kind: 'hollow', level: this.levelAt(x, fy) + 1, biome: this.regionAt(x, fy, this.seed), hollow: true });
+        this.surprises.golem = { x, y: fy };
+        break;
+      }
+      // the Burrower's grounds: two in each of the first two bands, in the middle of the band, in soft ground
+      for (let b = 0; b < 2; b++) {
+        let made = 0;
+        for (const n of this.nodes.filter(q => q.band === b && !q.hub && !q.lair && !q.arrival && q.y > this.bandTop(b) + D.band * 0.25 && q.y < this.bandTop(b) + D.band * 0.75).sort((a, c) => ((a.x * 13 + a.y * 7) % 101) - ((c.x * 13 + c.y * 7) % 101))) {
+          if (made >= 2) break;
+          if (this.burrowsNear(n.x, n.y, 500) || this.lodestones.some(l => Math.hypot(l.x - n.x, l.y - n.y) < 220) || (this.champLairs || []).some(L => L.ok && Math.hypot(L.x - n.x, L.y - n.y) < 250)) continue;
+          let soft = 0, all = 0; for (let y = n.y - 80; y < n.y + 80; y += 4) for (let x = n.x - 120; x < n.x + 120; x += 4) { const q = at(Math.round(x), Math.round(y)); if (SOLID[q]) { all++; if (q === M.DIRT || q === M.EARTH) soft++; } }
+          if (!all || soft < all * 0.6) continue;
+          // and a seam of hardstone in its floor here and there, to stand against
+          const fy = this.floorBelow(Math.round(n.x), Math.round(n.y));
+          for (const ox of [-60, 60]) { const sx = Math.round(n.x + ox), sy = this.floorBelow(sx, fy - 30); if (Math.abs(sy - fy) > 40) continue; for (let y = sy; y < sy + 4; y++) for (let x = sx - 7; x <= sx + 7; x++) if (SOLID[at(x, y)] && !FIXED[at(x, y)]) put(x, y, M.HARDSTONE); }   // (a patch of floor to stand on)
+          this.surprises.burrows.push({ x: Math.round(n.x), y: fy, r: 170, band: b }); made++;
+        }
+      }
+    }
+    burrowsNear(x, y, d) { return this.surprises && this.surprises.burrows.some(B => Math.hypot(B.x - x, B.y - y) < d); }
 
     // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------
     // Lodestones, eight a band: band 1's first is the waking hall's; then where each band is entered, one by each arena's

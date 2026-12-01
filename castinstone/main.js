@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.50';
+  const VERSION = 'v1.51';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -266,6 +266,12 @@
     $('golems').appendChild(b);
     return b;
   });
+  // v1.51: the Hollow finish, earned by beating the other golem (kept on this device), shown as a switch under the looks
+  const hollowBtn = document.createElement('button'); hollowBtn.type = 'button'; hollowBtn.className = 'btn ghost small'; hollowBtn.id = 'btnHollow'; hollowBtn.setAttribute('role', 'switch');
+  const hollowEarned = () => { try { return localStorage.getItem('castinstone.hollow') === '1'; } catch (e) { return false; } };
+  const hollowShow = () => { hollowBtn.hidden = !hollowEarned(); hollowBtn.setAttribute('aria-checked', game.players[ME].hollow ? 'true' : 'false'); hollowBtn.textContent = game.players[ME].hollow ? 'Hollow finish · on' : 'Hollow finish · off'; };
+  hollowBtn.addEventListener('click', () => { game.players[ME].hollow = !game.players[ME].hollow; frozenDrawn = false; hollowShow(); save(true); });
+  $('golems').after(hollowBtn); hollowShow();
   function pickGolem(i) {
     skin = i; game.players[ME].skin = i; frozenDrawn = false;
     golemBtns.forEach((b, k) => b.setAttribute('aria-checked', k === i ? 'true' : 'false'));
@@ -708,6 +714,7 @@
       else if (e.type === 'save') save(true);
       else if (e.type === 'died') toast('Your golem crumbled. It rises again at the last Lodestone.', 'died');
       else if (e.type === 'toast') toast(e.text, e.kind || '');
+      else if (e.type === 'hollow') { try { localStorage.setItem('castinstone.hollow', '1'); } catch (err) {} hollowShow(); }
       else if (e.type === 'mastery') { if (e.p === ME) toast(`${elements[e.el].name} mastery ${['I', 'II', 'III', 'IV', 'V'][e.rank - 1]} is ready · take it at a Lodestone`, 'big'); }   // v1.48
       else if (e.type === 'learn') { const S = KData.specials[e.id]; toast(`${e.how === 'tome' ? 'A tome' : 'Discovered'}: ${S.name} · ${S.seq.map(x => elements[x].name).join(', ')} · ${S.cost} mana`, 'big'); }
     }
