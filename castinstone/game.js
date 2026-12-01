@@ -1860,6 +1860,7 @@ const KGame = (() => {
     }
 
     pushActor(a, gx, gy, rate) {
+      if (a.kind === 'part') return;   // v1.40 (review): the King's lamps and strings hang in place
       a.x += gx; a.y += gy;
       if (gy < 0) { a.vy = Math.min(a.vy, 0); a.grounded = true; }
       if (gx) a.vx = gx * Math.max(Math.abs(a.vx), rate * 0.6);
@@ -2178,7 +2179,7 @@ const KGame = (() => {
       }
       if (a.kind === 'boss' && a.shut) amount *= KData.bosses[a.type].shut;   // the Heartroot, closed
       if (a.kind === 'player' && src && src.kind === 'player' && src !== a) amount *= 0.3;   // co-op: a friend's spell hurts, but much less
-      if (src && src.kind === 'player') { a.lastHitBy = src; a.lastHitAt = this.time; }
+      if (src && src.kind === 'player') { a.lastHitBy = src; a.lastHitAt = this.time; const o = a.kind === 'part' ? a.owner : a.kind === 'boss' ? a : null; if (o) { o.hitBy = src; o.hitAt = this.time; } }
       if (spell && spell.includes('earth') && this.has(src, 'quarry')) { kx = (kx || 0) * 1.6; ky = (ky || 0) * 1.6; }
       if (this.has(a, 'anchor')) { kx = (kx || 0) * 0.25; ky = (ky || 0) * 0.25; }
       if (kind !== 'burn' && spell && spell.includes('fire') && this.has(src, 'burn') && a !== src) { a.burnT = 3; a.burnBy = src; }
@@ -2269,6 +2270,7 @@ const KGame = (() => {
     kill(a) {
       if (a.kind === 'boss') return this.bossDefeated(a);
       if (a.kind === 'part') { a.dead = true; a.hp = 0; if (a.lamp) { a.falling = true; a.lit = false; a.vy = 0; } this.sfx('crumble', a.x, a.y - a.h / 2, 0.7); return; }   // v1.39: a lamp's chain breaks (it falls), or a root string is cut
+      if (a.court) { a.dead = true; a.hp = 0; this.sfx('crumble', a.x, a.y - a.h / 2, 0.8); this.burst(a.x, a.y - a.h / 2, 24, [[78, 72, 94], [112, 104, 128], [90, 70, 130]], 120); return; }   // v1.40 (review): the King's court is part of his fight: no experience, runestones or kill count (it could be farmed)
       if (a.kind === 'bladder') this.bladderBurst(a);   // popped or burst, it splashes acid
       if (a.kind === 'tinder') {                         // it goes up in flame
         const w = this.world, cx = Math.round(a.x), cy = Math.round(a.y - 3), E = KData.enemies.tinder;
@@ -2764,7 +2766,8 @@ const KGame = (() => {
       if (!b.parts) b.parts = this.hallParts(b);
       b.flash = Math.max(0, b.flash - DT); b.t += DT; b.touchT = Math.max(0, b.touchT - DT);
       for (const k of ['wetT', 'slowT', 'burnT']) if (b[k] > 0) b[k] -= DT;
-      const inHall = q => q.x > Hl.x0 - 6 && q.x < Hl.x1 + 6 && q.y > Hl.floor - 170 && q.y <= Hl.floor + 2;
+      for (const q of b.parts) { if (q.dead || q.falling) continue; for (const k of ['wetT', 'slowT']) if (q[k] > 0) q[k] -= DT; if (q.burnT > 0) { q.burnT -= DT; if (b.engaged) this.hurt(q, 6 * DT, 0, 0, 'burn', q.burnBy && !q.burnBy.dead ? q.burnBy : null, 'fire+fire'); } }   // v1.40 (review): a lamp's or string's statuses wear off, and burning burns
+      const inHall = q => (q.x > Hl.x0 - 6 && q.x < Hl.x1 + 6 && q.y > Hl.floor - 230 && q.y <= Hl.floor + 2) || (b.hitBy === q && this.time - (b.hitAt ?? -9) < 1.5);   // v1.40 (review): and anyone who has just hurt him or his parts, so nobody shoots him from a perch outside while he waits
       const near = this.players.filter(q => !q.dead && inHall(q));
       let p = null, best = 1e9;
       for (const q of near) { const d = Math.hypot(q.x - b.x, q.y - b.y); if (d < best) { best = d; p = q; } }
@@ -2817,9 +2820,9 @@ const KGame = (() => {
         const court = this.enemies.filter(e => e.court && !e.dead).length;
         if (b.courtT >= H.courtEvery && court < H.courtMax) {
           b.courtT = 0;
-          const x = Math.round(Hl.x0 + 40 + this.rand() * (Hl.x1 - Hl.x0 - 80)), y = Hl.floor - 1;
+          const mid = (Hl.x0 + Hl.x1) / 2, r = this.rand() * 2 - 1, x = Math.round(mid + (r < 0 ? -1 : 1) * (29 + Math.abs(r) * ((Hl.x1 - Hl.x0) / 2 - 69))), y = Hl.floor - 1;   // (v1.40, review: never on the dais)
           const e = this.makeEnemy({ x, y, level: b.level - 1, kind: 'shade', biome: 3 }, 100000 + Math.round(this.time * 60), 'shade');
-          e.court = true; e.asleep = false; e.lastSeen = this.time; e.knownX = p.x; this.enemies.push(e);
+          e.court = true; e.elite = false; e.asleep = false; e.lastSeen = this.time; e.knownX = p.x; this.enemies.push(e);
           this.burst(x, y - 6, 10, [[90, 70, 130], [40, 30, 60]], 60);
         }
       }
@@ -2831,7 +2834,8 @@ const KGame = (() => {
       const rage = b.hp < b.maxHp * B.rageAt, slow = b.slowT > 0 ? 0.5 : 1;
       b.facing = p.x < b.x ? -1 : 1;
       const drift = (tx, ty, speed) => { b.vx += ((tx - b.x) * 1.2 - b.vx) * Math.min(1, 2 * DT); b.vy += ((ty - b.y) * 1.2 - b.vy) * Math.min(1, 2 * DT); const v = Math.hypot(b.vx, b.vy); if (v > speed) { b.vx *= speed / v; b.vy *= speed / v; } };
-      const hoverX = Math.max(Hl.x0 + 40, Math.min(Hl.x1 - 40, p.x + KMath.sin(this.time * 0.7) * 90)), hoverY = Math.max(Hl.floor - 140, Math.min(Hl.floor - 46, p.y - 52));
+      const vault = x => Math.max(KWorld.World.hallRoof(Hl, x - b.w / 2), KWorld.World.hallRoof(Hl, x + b.w / 2)) + b.h / 2 + 3;   // v1.40 (review): never into the vault's bricks near the ends
+      const hoverX = Math.max(Hl.x0 + 40, Math.min(Hl.x1 - 40, p.x + KMath.sin(this.time * 0.7) * 90)), hoverY = Math.max(vault(hoverX), Math.min(Hl.floor - 46, p.y - 52));
       if (b.puppet && !held && b.state !== 'fallen') { set('fallen'); b.vx = 0; this.sfx('crumble', b.x, b.y, 1.2); }
       switch (b.state) {
         case 'hover':
@@ -2889,7 +2893,7 @@ const KGame = (() => {
         default: set('hover');
       }
       for (const s of b.strikes) {
-        const top = Hl.floor - 160, hit = w.ray(s.x, top, 0, 1, 200), fy = hit.hit ? hit.y : Hl.floor;
+        const top = Math.round(w.ray(s.x, Hl.floor - 20, 0, -1, 160).ly), hit = w.ray(s.x, top, 0, 1, 200), fy = hit.hit ? hit.y : Hl.floor;   // (v1.40, review: from the roof's underside; from floor - 160 it began inside the roof and never reached anyone)
         s.t -= DT;
         if (s.t > 0) { if (((s.t * 12) | 0) !== (((s.t + DT) * 12) | 0)) this.fx.push({ kind: 'beam', x0: s.x, y0: top, x1: s.x, y1: fy, t: 0, T: 0.12, color: [140, 130, 255], wide: 0.6 }); continue; }
         this.fx.push({ kind: 'bolt', pts: this.jagged(s.x, top, s.x, fy), t: 0, T: 0.22, color: [225, 215, 255], wide: 1.8 });
@@ -2899,7 +2903,7 @@ const KGame = (() => {
       }
       b.strikes = b.strikes.filter(s => s.t > 0);
       b.x += b.vx * DT; b.y += b.vy * DT;
-      b.x = Math.max(Hl.x0 + 20, Math.min(Hl.x1 - 20, b.x)); b.y = Math.max(Hl.floor - 150, Math.min(Hl.floor - 1 - b.h / 2, b.y));
+      b.x = Math.max(Hl.x0 + 20, Math.min(Hl.x1 - 20, b.x)); b.y = Math.max(vault(b.x), Math.min(Hl.floor - 1 - b.h / 2, b.y));
       b.trail[0].x = b.x; b.trail[0].y = b.y;
       if (b.touchT <= 0) for (const q of this.players) if (!q.dead && Math.abs(q.x - b.x) < (q.w + b.w) / 2 - 3 && Math.abs((q.y - q.h / 2) - b.y) < (q.h + b.h) / 2 - 3) { this.hurt(q, B.contact, Math.sign(q.x - b.x || 1) * B.knock, -120, 'touch', b); b.touchT = B.touchCd; }
     }

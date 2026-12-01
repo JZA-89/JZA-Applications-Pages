@@ -741,12 +741,12 @@ const KWorld = (() => {
         const beside = r => { const an = R() * Math.PI * 2; return [n.x + Math.cos(an) * (n.rx + r * 0.7), n.y + Math.sin(an) * (n.ry + r * 0.7)]; };
         if (R() < (F.wood || 0)) {
           // a plank on two posts, or a single prop from floor to roof
-          const px = Math.round(n.x + (R() - 0.5) * n.rx), fy = this.floorBelow(px, Math.round(n.y));
-          if (R() < 0.5) { for (let yy = fy; yy > fy - 90 && mat[yy * w + px] === M.EMPTY; yy--) for (const dx of [-1, 0, 1]) if (mat[yy * w + px + dx] === M.EMPTY) mat[yy * w + px + dx] = M.WOOD; }
+          const px = Math.round(n.x + (R() - 0.5) * n.rx), fy = this.floorBelow(px, Math.round(n.y)), own = !this.deep || fy - n.y <= n.ry + 6;   // v1.40 (review): in the deep world, never on a floor found down a tunnel (it once stood in the throne hall's roof doorway)
+          if (R() < 0.5) { if (own) for (let yy = fy; yy > fy - 90 && mat[yy * w + px] === M.EMPTY; yy--) for (const dx of [-1, 0, 1]) if (mat[yy * w + px + dx] === M.EMPTY) mat[yy * w + px + dx] = M.WOOD; }
           else {
             const len = 14 + Math.floor(R() * 16), top = fy - 14 - Math.floor(R() * 10);
-            for (let xx = px - len; xx <= px + len; xx++) for (let t = 0; t < 3; t++) if (mat[(top + t) * w + xx] === M.EMPTY) mat[(top + t) * w + xx] = M.WOOD;
-            for (const ex of [px - len + 2, px + len - 2]) for (let yy = top + 3; yy < top + 60 && mat[yy * w + ex] === M.EMPTY; yy++) { mat[yy * w + ex] = M.WOOD; if (mat[yy * w + ex + 1] === M.EMPTY) mat[yy * w + ex + 1] = M.WOOD; }
+            if (own) for (let xx = px - len; xx <= px + len; xx++) for (let t = 0; t < 3; t++) if (mat[(top + t) * w + xx] === M.EMPTY) mat[(top + t) * w + xx] = M.WOOD;
+            if (own) for (const ex of [px - len + 2, px + len - 2]) for (let yy = top + 3; yy < top + 60 && mat[yy * w + ex] === M.EMPTY; yy++) { mat[yy * w + ex] = M.WOOD; if (mat[yy * w + ex + 1] === M.EMPTY) mat[yy * w + ex + 1] = M.WOOD; }
           }
         }
         if (R() < (F.coal || 0)) { const [bx, by] = beside(6); seam(bx, by, 5 + R() * 4, M.COAL); }
@@ -1591,7 +1591,7 @@ const KWorld = (() => {
       // a lamp never hangs under a doorway in the roof: moved along until there is roof over it
       const roofed = x => SOLID[mat[(roof(x) - 1) * w + x]] && SOLID[mat[(roof(x) - 2) * w + x]];
       const lamps = [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75].map(f => { let x = Math.round(cx + f * half); for (let d = 0; d < 40 && !roofed(x); d++) x += f < 0 ? -1 : 1; return { x, top: roof(x), y: floor - 72 - Math.round(Math.abs(f) * 14) }; });
-      return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'hollowking', hall: { x0, x1, floor, roofMid: roof(cx) }, lamps };
+      return { x: n.x, y: n.y, rx: n.rx, ry: n.ry, surface: floor, level: this.levelAt(n.x, n.y), boss: 'hollowking', hall: { x0, x1, floor, roofMid: roof(cx) }, lamps };   // (World.hallRoof(hall, x) gives the roof's first open row)
     }
 
     // ---------- the deep world (v2.0, DESIGN.md "The deep world: plan") ----------
@@ -1822,10 +1822,10 @@ const KWorld = (() => {
       // it is open (so nothing reaches the lake from beneath); the ledges inside and the ways in above the lake stay
       for (const L of this.lairs) {
         const S = A.shell, x0 = Math.floor(L.x - L.rx * 1.2 - S - 2), x1 = Math.ceil(L.x + L.rx * 1.2 + S + 2), y0 = Math.floor(L.y - L.ry * 1.2 - S - 2), y1 = Math.ceil(L.y + L.ry * 1.9 + S + 2);
-        const inside = L.hall ? (x, y) => x >= L.hall.x0 - 4 && x <= L.hall.x1 + 4 && y >= L.hall.floor - 160 && y < L.hall.floor + 4   // v1.39: the throne hall's own box (its paving and walls included)
+        const inside = L.hall ? (x, y) => x >= L.hall.x0 - 3 && x <= L.hall.x1 + 3 && y >= World.hallRoof(L.hall, x) - 3 && y < L.hall.floor + 4   // v1.39: the throne hall's own outline, its vault, end walls and paving included (v1.40, review: it was a box, which left the vault and stairs unshelled)
           : (x, y) => { const ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry, bex = (x - L.x) / (L.rx * 0.9), bey = (y - (L.y + L.ry * 0.8)) / (L.ry * 0.9); return ex * ex + ey * ey < 1.12 || bex * bex + bey * bey < 1.05; };
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, core = new Uint8Array(bw * bh), near = new Uint8Array(bw * bh);
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (inside(x, y) && (mat[i] === M.EMPTY || permMagma(i))) core[(y - y0) * bw + x - x0] = 1; }
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (inside(x, y) && (L.hall || mat[i] === M.EMPTY || permMagma(i))) core[(y - y0) * bw + x - x0] = 1; }   // (a hall: all of it, brickwork too, so the shell wraps the brick)
         // grow the hall's open space outwards by `shell` cells, with a ragged edge
         for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
           if (!core[y * bw + x]) continue;
@@ -1852,7 +1852,7 @@ const KWorld = (() => {
       this.gateCells = [];
       for (const g of this.gates) {
         if (g.band >= 2) continue;
-        const L = this.lairs[g.band], sill = L.surface - 6 - G.above, top = sill - G.width, wall = Math.round(L.x + g.side * L.rx * 0.95);
+        const L = this.lairs[g.band], sill = L.surface - 6 - G.above, top = sill - G.height,   /* v1.40 (review): it was G.width (14), and a golem is 15 tall */ wall = Math.round(L.x + g.side * L.rx * 0.95);
         const bottom = this.bandTop(g.band + 1) + 80;   // (the floor's underside reaches at most 12 into the band below)
         const open = [];
         const inner = wall - g.side * 30;   // (reaching 30 back into the arena: its wall there can be dirt, and the lining must not seal the way in)
@@ -1914,6 +1914,8 @@ const KWorld = (() => {
   }
 
   World.REACH_X = 14; World.REACH_Y = 15;   // chunks either side of a golem that are simulated (448 x 416 cells: past the edge of any screen)
+  // v1.40: the throne hall's roof, from its numbers alone (the first open row under the vault's bricks at x)
+  World.hallRoof = (H, x) => { const cx = (H.x0 + H.x1) / 2, half = (H.x1 - H.x0) / 2, f = (Math.max(H.x0, Math.min(H.x1, x)) - cx) / half; return Math.round(H.floor - 112 - 40 * Math.sqrt(Math.max(0, 1 - f * f))); };
   World.MIN_PIECE = 48;   // a loose piece of dirt smaller than this (about 8 x 6) crumbles
   World.STONE_HALF = 36;   // half the width of a Lodestone's platform
   return { World, makeRng, ST, STATE, SOLID, CONDUCT };
