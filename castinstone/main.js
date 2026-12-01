@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.48';
+  const VERSION = 'v1.49';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -184,13 +184,17 @@
     $('specialsTitle').textContent = `Special spells · ${known.length} of ${ids.length}`;
     // by tier: the number of elements tells you how long an unknown one is
     const TIER = ['', 'First circle · three elements', 'Second circle · four elements', 'Third circle · five elements', 'Fourth circle · six elements', 'Fifth circle · seven elements'];
-    let html = '<p class="note" style="margin:0 0 4px">Type one in its exact order, then left click. Tomes in relic caches, rune tablets, champions and the Emberwyrm teach them; the deeper the cave, the higher the circle.</p>';
+    let html = '<p class="note" style="margin:0 0 4px">' + (game.world.deep ? 'Type one in its exact order, then left click. Each band holds nine, on rune tablets, behind locks and with its champions; the deeper the band, the higher the circle.' : 'Type one in its exact order, then left click. Tomes in relic caches, rune tablets, champions and the Emberwyrm teach them; the deeper the cave, the higher the circle.') + '</p>';
     if (DEV) html += `<button type="button" class="btn ghost small" id="btnPeek" role="switch" aria-checked="${peekAll}">Testing: ${peekAll ? 'showing every spell' : 'show every spell'}</button>`;
     for (let t = 1; t <= 5; t++) {
       const list = ids.filter(id => S[id].tier === t), have = list.filter(id => known.includes(id)).length;
       html += `<h3 class="circle">${TIER[t]}<small>${have} of ${list.length}</small></h3><div class="specials">` + list.map(id => known.includes(id) || peekAll
         ? `<div class="special${known.includes(id) ? '' : ' peek'}"><b>${S[id].name}<small>${known.includes(id) ? '' : 'not learned · '}${S[id].cost} mana</small></b><span class="pairc">${dots(S[id].seq)}</span><span>${S[id].desc}</span></div>`
         : `<div class="special unknown"><b>Unknown</b><span class="pairc">${S[id].seq.map(() => '<i></i>').join('')}</span><span>Not yet learned.</span></div>`).join('') + '</div>';
+    }
+    if (game.world.deep && game.spellBand) {   // v1.49: where they are: nine in each band
+      const row = [0, 1, 2].map(b => { const ids2 = ids.filter(id => game.spellBand[id] === b), have = ids2.filter(id => known.includes(id)).length; return `<span class="chip">${KData.acts[b].name} · ${have} of ${ids2.length}</span>`; }).join('');
+      html = html.replace('<h3 class="circle">', `<div class="band-counts">${row}</div><h3 class="circle">`);
     }
     $('specials').innerHTML = html;
     const pk = $('btnPeek'); if (pk) pk.addEventListener('click', () => { peekAll = !peekAll; try { localStorage.setItem('castinstone.dev.peek', peekAll ? '1' : ''); } catch (e) {} renderSpecials(); $('btnPeek').focus({ preventScroll: true }); });

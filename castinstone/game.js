@@ -59,6 +59,7 @@ const KGame = (() => {
       }
       if (this.defeated) for (const e of this.enemies) if (e.champion && this.defeated.has('champ:' + e.kind)) { e.dead = true; e.hp = 0; }   // v1.01: Reset the cave brought them back, with their rewards
       this.makeTablets();
+      this.placeSpells();
     }
 
     // Rune tablets: carved stones, each teaching one special spell of up to its
@@ -85,6 +86,28 @@ const KGame = (() => {
         if (sp && !this.tablets.some(t => Math.hypot(t.x - sp.x, t.y - sp.y) < T.tabletApart)) { this.tablets.push({ id: this.tablets.length, x: sp.x, y: sp.y, level: h.level }); if (k < deep.length) fromDeep++; }
       }
     }
+    // v1.49 (plan step 7): in the deep world every special spell has a place, nine a band: the first and part of the second
+    // circle in the first band, the rest of the second and the third in the second, the fourth and fifth in the third. In
+    // each band the lowest circles are on four of its rune tablets (the shallowest), the next two behind two of its locks
+    // (those its own powers open: hardstone and magma, tide and crystal, thorn and rune), and the highest with its three
+    // champions (the strongest last). Which spell goes where within that is chosen from the seed. Nothing else teaches
+    // one there (a cache or tablet without one gives shards; the bosses give their powers), except typing it.
+    placeSpells() {
+      const w = this.world; this.spellAt = new Map(); this.spellBand = {};
+      if (!w.deep) return;
+      const S = KData.specials, R = makeRng(this.seed ^ 0x5be115), mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+      const tier = t => mix(Object.keys(S).filter(k => S[k].tier === t)), t2 = tier(2);
+      const sets = [[...tier(1), ...t2.slice(0, 3)], [...t2.slice(3), ...tier(3)], [...tier(4), ...tier(5)]];
+      const own = [['hardstone', 'magma'], ['tide', 'pane'], ['thorn', 'rune']];
+      for (let b = 0; b < 3; b++) {
+        const list = sets[b].slice().sort((p, q) => S[p].tier - S[q].tier);
+        const tabs = this.tablets.filter(t => w.bandAt(t.y) === b).sort((p, q) => p.level - q.level || p.id - q.id).slice(0, 4).map(t => 'tab:' + t.id);
+        const locks = own[b].map(k => (w.barriers || []).find(B => B.band === b && B.kind === k)).filter(Boolean).map(B => 'cache:' + B.cache);
+        const champs = this.enemies.filter(e => e.champion && e.band === b).sort((p, q) => p.level - q.level || p.id - q.id).map(e => 'champ:' + e.kind);
+        const src = [...tabs, ...locks, ...champs];
+        list.forEach((id, k) => { this.spellBand[id] = b; if (src[k]) this.spellAt.set(src[k], id); });
+      }
+    }
     // v2.0: six a band in the deep world, in its lower two thirds, one of them among the band's deepest homes
     makeDeepTablets(homes, R) {
       const T = KData.treasure, w = this.world, per = 6;
@@ -107,8 +130,8 @@ const KGame = (() => {
         for (const p of this.players) {
           if (p.dead || Math.abs(p.x - t.x) > 10 || Math.abs(p.y - t.y) > 14) continue;
           this.read.add(t.id); this.applyStats(p);
-          const got = this.tome(p, null, KData.treasure.tierFor(t.level), true);
-          if (!got) { const n = 20 * t.level; p.shards = (p.shards || 0) + n; this.events.push({ p: p.id, type: 'toast', kind: 'shard', text: `A rune tablet you can already read · ${n} shards` }); }
+          const placed = this.spellAt && this.spellAt.get('tab:' + t.id), got = placed && p.known.includes(placed) ? null : this.tome(p, placed || null, KData.treasure.tierFor(t.level), true);
+          if (!got) { const n = 20 * t.level; p.shards = (p.shards || 0) + n; this.events.push({ p: p.id, type: 'toast', kind: 'shard', text: `${placed ? 'A rune tablet you can already read' : 'A rune tablet of old words'} · ${n} shards` }); }
           this.sfx('cache', t.x, t.y); this.gainXp(p, KData.treasure.tabletXp(t.level), 'tablet');
           this.events.push({ type: 'toast', kind: 'stone', text: `Rune tablet read · +${KData.treasure.boons.tablet.mana} maximum mana while you are in ${this.world.deep ? 'this band' : 'this cave'}` });
           this.fx.push({ kind: 'flash', x: t.x, y: t.y - 6, r: 30, t: 0, T: 0.5, color: [150, 240, 230] });
@@ -394,7 +417,9 @@ const KGame = (() => {
       const rune = crucible ? this.makeRune(c.level, { type: 'crucible', tier: 2 }) : this.makeRune(c.level, { tier: c.sealed ? 2 : Math.min(2, RU.tierFor(c.level, this.rand()) + 1) });
       if (p.inventory.length < RU.bag) { rune.fresh = 1; p.inventory.push(rune); } else this.dropRune(c.x, c.y - 6, rune);
       this.events.push({ p: p.id, type: 'toast', kind: 'loot', text: `Relic cache opened · ${RU.types[rune.type].name} (${RU.tiers[rune.tier].name}) · ${shards} shards` });
-      if (c.sealed || this.rand() < KData.treasure.tomeChance) this.tome(p, null, KData.treasure.tierFor(c.level));
+      { const placed = this.spellAt && this.spellAt.get('cache:' + c.id);   // v1.49: in the deep world a cache teaches only the spell placed in it
+        if (placed) { if (!p.known.includes(placed)) this.tome(p, placed); }
+        else if (!this.world.deep && (c.sealed || this.rand() < KData.treasure.tomeChance)) this.tome(p, null, KData.treasure.tierFor(c.level)); }
       this.gainXp(p, T.xp(c.level), 'cache');
       this.sfx('cache', c.x, c.y);
       this.burst(c.x, c.y - 4, 24, [[255, 211, 122], [255, 240, 200]], 120);
@@ -417,7 +442,7 @@ const KGame = (() => {
     tome(p, id, maxTier = 5, best = false) {
       const S = KData.specials;
       if (!id || p.known.includes(id)) {
-        const left = Object.keys(S).filter(k => !p.known.includes(k) && S[k].tier <= maxTier);
+        const left = Object.keys(S).filter(k => !p.known.includes(k) && S[k].tier <= maxTier && !(this.spellBand && this.spellBand[k] != null));   // (v1.49: never one placed somewhere else)
         if (!left.length) return null;
         const t = best ? Math.max(...left.map(k => S[k].tier)) : Math.min(...left.map(k => S[k].tier));
         const pool = left.filter(k => S[k].tier === t);
@@ -1072,7 +1097,7 @@ const KGame = (() => {
       p.shards = (p.shards || 0) + B.shardsMul * b.level;
       // each cave's last fight teaches something: the best of the fourth circle, then Cataclysm, then the best you do not yet know
       const step = this.world.deep ? b.band : this.depth;   // the fourth circle's best, then Cataclysm, then the fifth's
-      if (step === 1) this.tome(p, 'cataclysm'); else this.tome(p, null, step ? 5 : 4, true);
+      if (!this.world.deep) { if (step === 1) this.tome(p, 'cataclysm'); else this.tome(p, null, step ? 5 : 4, true); }   // (v1.49: in the deep world its gift is a power; every spell has its own place)
       const first = this.hasRune(p, 'crucible') ? this.makeRune(b.level + 1, { tier: 3 }) : this.makeRune(b.level + 1, { type: 'crucible', tier: 3 });
       const second = this.makeRune(b.level + 1, { tier: 2 + (this.rand() < 0.4 ? 1 : 0) });
       // straight into the bag (it usually dies under the magma); dropped beside you only if the bag is full
@@ -2472,7 +2497,7 @@ const KGame = (() => {
         if (q.inventory.length < RU.bag) { r.fresh = 1; q.inventory.push(r); } else this.dropRune(a.x, a.y - a.h / 2, r);
         this.events.push({ type: 'toast', kind: 'big', text: `${a.champion} has fallen · ${RU.types[r.type].name} (Legendary) · ${KData.champions.shards * a.level} shards` });
         this.events.push({ type: 'toast', kind: 'stone', text: `You are greater for it: +${KData.treasure.boons.champion.hp} maximum health and mana while you are in ${this.world.deep ? 'this band' : 'this cave'}` });
-        this.tome(q, null, Math.min(4, KData.treasure.tierFor(a.level) + 1), true);
+        { const placed = this.spellAt && this.spellAt.get('champ:' + a.kind); if (placed) { if (!q.known.includes(placed)) this.tome(q, placed); } else if (!this.world.deep) this.tome(q, null, Math.min(4, KData.treasure.tierFor(a.level) + 1), true); }   // (v1.49: its placed spell)
         this.sfx('level', a.x, a.y, 1.2); this.shake = Math.max(this.shake, 5);
         this.events.push({ type: 'save' });
       }
