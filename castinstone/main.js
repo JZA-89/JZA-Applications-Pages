@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.36';
+  const VERSION = 'v1.37';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -351,6 +351,11 @@
       tile('crown', B.champs, champs.length, 'Champions', B.champs ? `+${KData.treasure.boons.champion.hp * B.champs} health and mana so far` : '+20 health and mana each') +
       (w.deep ? tile('fire', B.cores, 3, 'Great foes', (() => { const L = w.lairs.find(q => !game.defeated.has(q.boss)); return L ? `Next: ${KData.bosses[L.boss].name}` : 'All have fallen'; })())
         : tile('fire', B.cores, w.lair ? 1 : 0, w.lair ? KData.bosses[w.lair.boss].name : 'The last fight', w.lair ? (B.cores ? `${KData.bosses[w.lair.boss].core}: +40 mana` : `Guards the ${KData.bosses[w.lair.boss].core}`) : '')) +
+      (w.deep ? (() => {   // v1.37: powers held, and the sealed places they open
+        const held = game.powersHeld(), all = Object.keys(KData.powers), sealed = (w.barriers || []), got = sealed.filter(B => game.opened.has(B.cache)).length;
+        return tile('anvil', held.length, all.length, 'Powers', held.length ? held.map(id => KData.powers[id].name).join(', ') : 'Opens sealed places') +
+          tile('drop', got, sealed.length, 'Sealed places', 'Hardstone vaults, magma wells');
+      })() : '') +
       tile('star', p.known.length, Object.keys(KData.specials).length, 'Special spells', 'Five circles');
     showPanelTab(m === 'help' ? 'book' : home && titleSub ? titleSub : 'game');
     if (m === 'help') showSeg($('viewBook'), 'special');   // v1.08: the spell book key opens on the special spells
@@ -803,7 +808,7 @@
       const wx = Math.floor(x0 + (x + 0.5) * s), wy = Math.floor(y0 + (y + 0.5) * s), o = y * W + x;
       if (wx < 0 || wy < 0 || wx >= w.w || wy >= w.h || !w.explored[(wy >> 5) * w.cw + (wx >> 5)]) { buf[o] = pk(8, 6, 12, W === mm.width ? 0 : 255); continue; }
       const m = w.get(wx, wy), B = game.world.biomes[w.biomeAt(wx, wy)].strata[0];
-      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
+      buf[o] = m === M.BEDROCK ? pk(4, 3, 6) : m === M.HARDSTONE ? pk(128, 86, 62) : m === M.ROCK ? pk(52, 58, 84) : m === M.WATER ? pk(44, 90, 190) : m === M.MAGMA ? pk(230, 100, 40) : m === M.CRYSTAL ? pk(96, 224, 214)
         : KWorld.SOLID[m] || m === M.MUD ? pk(B[0] * 0.75, B[1] * 0.75, B[2] * 0.75) : pk(24, 20, 34);
     }
     const dot = (wx, wy, c, bigDot) => {
@@ -816,6 +821,19 @@
     }
     if (window.KLoot) window.KLoot.mapDots(game, dot, pk);
     for (const e of game.enemies) if (e.champion && !e.dead && w.explored[(e.home.y >> 5) * w.cw + (e.home.x >> 5)]) dot(e.home.x, e.home.y - 6, pk(255, 110, 180), true);
+    // v1.37: every barrier seen and not yet emptied: a square for a hardstone vault, a drop for a magma well; dim and
+    // hollow until you hold the power that opens it, then bright and filled
+    if (w.barriers) {
+      const held = new Set(game.powersHeld()), small = W === mm.width;
+      const GL = { hardstone: ['#####', '#...#', '#...#', '#...#', '#####'], magma: ['..#..', '.###.', '#####', '#####', '.###.'] };
+      for (const B of w.barriers) {
+        if (!w.explored[(B.y >> 5) * w.cw + (B.x >> 5)] || game.opened.has(B.cache)) continue;
+        const on = held.has(B.power), c = B.kind === 'magma' ? (on ? pk(255, 140, 60) : pk(150, 84, 50)) : (on ? pk(236, 170, 120) : pk(130, 96, 80));
+        if (small) { dot(B.x, B.y, c, true); continue; }
+        const X = Math.floor((B.x - x0) / s), Y = Math.floor((B.y - y0) / s), G = GL[B.kind];
+        for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const ch = G[j][i], fill = on && B.kind === 'hardstone' && ch === '.'; if (ch !== '#' && !fill) continue; const xx = X - 2 + i, yy = Y - 2 + j; if (xx >= 0 && yy >= 0 && xx < W && yy < H) buf[yy * W + xx] = c; }
+      }
+    }
     for (const L of w.deep ? w.lairs : w.lair ? [w.lair] : []) if (!game.defeated.has(L.boss) && w.explored[(L.y >> 5) * w.cw + (L.x >> 5)]) { dot(L.x - 3 * s / 4, L.y, pk(255, 90, 40), true); dot(L.x + 3 * s / 4, L.y, pk(255, 90, 40), true); }
     const p = game.players[ME];
     for (const q of game.players) if (q !== p) dot(q.x, q.y - 8, pk(120, 230, 255), true);   // a friend

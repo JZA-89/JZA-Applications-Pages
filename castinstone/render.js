@@ -857,6 +857,11 @@ const KRender = (() => {
           const row = (wy >> 2), off = (row & 1) * 6, bcol = Math.floor((wx + off) / 12), v = pal[m];
           c = v[(hash(bcol, row, 95) * v.length) | 0][dd === 1 && e === 1 ? 1 : 0];
           if ((wy & 3) === 0 || (wx + off) % 12 === 0) c = dark(c);
+        } else if (m === M.HARDSTONE) {
+          // v1.37: hardstone, the diggers' sealing stone: wavy bands two to three cells thick, with copper flecks, so it never
+          // reads as rock or bedrock
+          const v = pal[m], band = Math.floor((wy + noise(wx, wy, 14, 141) * 6) / 3);
+          c = hash(wx, wy, 142) < 0.035 ? pack(206, 132, 74) : v[(band & 1) * 2 + (hash(wx >> 2, band, 143) < 0.5 ? 0 : 1)][dd === 1 && e === 1 ? 1 : e];
         } else if (m === M.ROCK) {
           const base = C.rock[li]; c = e === 1 ? lit(base) : e === 2 ? dark(base) : base;
         } else if (m === M.WOOD) {

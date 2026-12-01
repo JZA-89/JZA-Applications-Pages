@@ -1266,6 +1266,74 @@ const KWorld = (() => {
         });
         this.enemyHomes = this.enemyHomes.filter((hm, i) => hm.kind === 'spitter' || body(hm) <= homesBefore[i]);
       }
+      // v1.37 (plan step 2, keys and locks): the diggers' sealed places, each opened by one power (KData.powers).
+      // A vault beside a chamber, walled all round in hardstone (Delver's claws dig it; nothing else breaks it, and Blink
+      // stops at it), and a well sunk in a chamber's floor, walled in bedrock and full of magma that never cools away
+      // (the Ember heart wades it; without it, water cools only a crust at a time). Each holds a sealed cache: the best
+      // grade, three times the shards and always a tome. Three vaults and two wells a band; in the first band two of the
+      // vaults lie in its upper half, so a player passes the lock before Deepjaw gives the key. Built only into solid
+      // ground away from tunnels, so no barrier ever stands across a way through (world-shape checks it).
+      this.barriers = [];
+      if (this.deep) {
+        const R5 = makeRng(this.seed ^ 0x10c4ed), jset = new Set((this.junctions || []).map(j => j.k)), boxes = [];
+        // solid ground for the whole box: small pockets of air are allowed (they are filled), never liquid, built work or
+        // fixed stone, and never as much open space as a tunnel crossing it would make (3% of the box)
+        const solidBox = (x0, y0, x1, y1) => { let open = 0; const lim = 0.03 * (x1 - x0 + 1) * (y1 - y0 + 1); for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { if (xx < 8 || yy < 8 || xx >= w - 8 || yy >= h - 8) return false; const q = mat[yy * w + xx]; if (FIXED[q] || q === M.BRICK || q === M.WOOD || q === M.WATER || q === M.MAGMA || q === M.ACID || q === M.OIL) return false; if (!SOLID[q] && ++open > lim) return false; } return true; };
+        const clearOf = (x, y) => !this.lodestones.some(l => Math.hypot(l.x - x, l.y - y) < 170) && !(this.lairs || []).some(L => Math.hypot(L.x - x, (L.y - y) * 1.6) < L.rx + 140) && !boxes.some(B => x > B[0] - 60 && x < B[2] + 60 && y > B[1] - 60 && y < B[3] + 60);
+        const vault = (n, small) => {
+          const fy = this.floorBelow(Math.round(n.x), Math.round(n.y)); if (fy - n.y > n.ry + 6) return false;
+          const IW = small ? 20 : 24, IH = small ? 14 : 16, S = small ? 5 : 6;
+          for (const side of R5() < 0.5 ? [-1, 1] : [1, -1]) {
+            let wx = Math.round(n.x), t = 0; const my = fy - 8;
+            while (t++ < 220 && !SOLID[mat[my * w + wx]]) wx += side;
+            if (t >= 220) continue;
+            const xa = wx, xb = wx + side * (2 * S + IW), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = fy - IH - S, y1 = fy + S - 1;
+            if (!clearOf((x0 + x1) / 2, (y0 + y1) / 2) || !solidBox(x0, y0, x1, y1)) continue;
+            for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) mat[yy * w + xx] = M.HARDSTONE;
+            for (let yy = y0; yy <= y1; yy++) { let xx = xa - side, k = 0; while (k++ < 14 && SOLID[mat[yy * w + xx]] && !FIXED[mat[yy * w + xx]]) { mat[yy * w + xx] = M.HARDSTONE; xx -= side; } }   // the seal shows on the chamber's side
+            const ix0 = Math.min(xa + side * S, xb - side * S), ix1 = Math.max(xa + side * S, xb - side * S);
+            for (let yy = fy - IH; yy < fy; yy++) for (let xx = ix0; xx <= ix1; xx++) mat[yy * w + xx] = M.EMPTY;
+            addCache((ix0 + ix1) >> 1, fy, 'sealed', n); this.caches[this.caches.length - 1].sealed = 'claws';
+            boxes.push([x0 - 14, y0, x1 + 14, y1]);
+            this.barriers.push({ kind: 'hardstone', power: 'claws', x: xa, y: fy - IH / 2, band: n.band, cache: this.caches.length - 1 });
+            return true;
+          }
+          return false;
+        };
+        const well = n => {
+          const IW = 12, D = 30, L = 4;
+          for (let t = 0; t < 10; t++) {
+            const px = Math.round(n.x + (R5() - 0.5) * n.rx * 1.2), fy = this.floorBelow(px, Math.round(n.y)); if (fy - n.y > n.ry + 6) continue;
+            const x0 = px - IW / 2 - L, x1 = px + IW / 2 + L, y1 = fy + D + L;
+            if (n.band < 2 && y1 > this.bandTop(n.band + 1) - KData.deep.floor - 30) continue;
+            if (!clearOf(px, fy + D / 2) || !solidBox(x0, fy, x1, y1)) continue;
+            let level = true; for (let xx = x0 - 3; xx <= x1 + 3; xx++) if (Math.abs(this.floorBelow(xx, fy - 10) - fy) > 3) level = false;
+            if (!level) continue;
+            for (let yy = fy; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const inside = xx > x0 + L - 1 && xx < x1 - L + 1 && yy < fy + D; const i = yy * w + xx; if (inside) { mat[i] = yy < fy + 2 ? M.EMPTY : M.MAGMA; this.life[i] = yy < fy + 2 ? 0 : 255; } else { mat[i] = M.BEDROCK; this.life[i] = 0; } }
+            for (const sx of [x0 - 2, x1 - 1]) for (let xx = sx; xx < sx + 4; xx++) for (let yy = fy - 3; yy < fy; yy++) if (!SOLID[mat[yy * w + xx]]) mat[yy * w + xx] = M.BRICK;   // a low kerb either side of the mouth
+            addCache(px, fy + D, 'magma well', n); this.caches[this.caches.length - 1].sealed = 'ember';
+            boxes.push([x0, fy, x1, y1]);
+            this.barriers.push({ kind: 'magma', power: 'ember', x: px, y: fy + 4, band: n.band, cache: this.caches.length - 1 });
+            return true;
+          }
+          return false;
+        };
+        for (let b = 0; b < 3; b++) {
+          const top = this.bandTop(b), half = top + KData.deep.band / 2, list = nodes.map((n, k) => ({ n, k })).filter(({ n, k }) => n.band === b && !n.hub && !n.lair && !n.arrival && n.rx >= 30 && !jset.has(k));
+          shuffle(list, R5);
+          let vaults = 0, wells = 0;
+          if (b === 0) for (const { n } of list) if (vaults < 2 && n.y < half && vault(n)) vaults++;
+          for (const { n } of list) if (vaults < 3 && vault(n)) vaults++;
+          const more = nodes.map((n2, k) => ({ n: n2, k })).filter(({ n: n2, k }) => n2.band === b && !n2.hub && !n2.lair && !n2.arrival && (jset.has(k) || n2.rx < 30) && n2.rx >= 22);   // a second pass: chambers with rooms, and smaller ones
+          if (vaults < 3) for (const { n } of more) if (vaults < 3 && vault(n)) vaults++;
+          if (vaults < 3) for (const { n } of list.concat(more)) if (vaults < 3 && vault(n, true)) vaults++;   // and last, a smaller vault
+          for (const { n } of list) if (wells < 2 && well(n)) wells++;
+          if (wells < 2) for (const { n } of more) if (wells < 2 && well(n)) wells++;
+        }
+        // a creature's home the stone or magma now covers is dropped (only those: one beside a vault, in the open, stays)
+        const inBox = (x, y) => boxes.some(B => x >= B[0] - 4 && x <= B[2] + 4 && y >= B[1] - 4 && y <= B[3] + 4), covered = (x, y) => { const q = this.get(Math.round(x), Math.round(y) - 3); return q === M.HARDSTONE || q === M.BEDROCK || q === M.MAGMA; };
+        this.enemyHomes = this.enemyHomes.filter(hm => !(inBox(hm.x, hm.y) && covered(hm.x, hm.y)));
+      }
       // specks left by the last steps (shelves under high caches are 13 cells and stay)
       { const keep = World.MIN_PIECE; World.MIN_PIECE = 10; this.cleanup(0, 0, w, h, M.EMPTY, true); World.MIN_PIECE = keep; }
       // v1.36 (plan step 1, "every dead end pays"; done last, after everything that digs): in the deep world each dead-end chamber that drew no cache gets one,

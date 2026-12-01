@@ -7,7 +7,7 @@
    broken save never replaces a good one. */
 
 const KSave = (() => {
-  const KEY = KData.deepMode ? 'castinstone.save.v17' : 'castinstone.save.v14';   // v1.36: rooms and dead ends (v1.35: v16, the labyrinth; v1.31 to v1.34: v15); v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
+  const KEY = KData.deepMode ? 'castinstone.save.v18' : 'castinstone.save.v14';   // v1.37: vaults and wells (v1.36: v17, rooms and dead ends; v1.35: v16, the labyrinth; v1.31 to v1.34: v15); v1.31: the deep world's saves; a game saved in the old caves stays under v14, played with ?cave   // a new key whenever cave generation changes (v14: v1.05); older saves do not fit
   const VERSION = 1;
 
   // a golem's progress (also what a guest brings to a co-op game, and takes home)
@@ -112,7 +112,7 @@ const KSave = (() => {
   function load() {
     let t = null;
     try { t = localStorage.getItem(KEY); } catch (e) { return null; }
-    try { for (let v = 1; v < 14; v++) localStorage.removeItem('castinstone.save.v' + v); localStorage.removeItem('castinstone.save.v15'); localStorage.removeItem('castinstone.save.v16'); } catch (e) {}
+    try { for (let v = 1; v < 14; v++) localStorage.removeItem('castinstone.save.v' + v); localStorage.removeItem('castinstone.save.v15'); localStorage.removeItem('castinstone.save.v16'); localStorage.removeItem('castinstone.save.v17'); } catch (e) {}
     if (!t) return null;
     let g = null;
     try { g = restore(JSON.parse(t)); } catch (e) { g = null; }

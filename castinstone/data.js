@@ -18,6 +18,7 @@ const KData = (() => {
     BRICK: 18,   // v0.67
     SLAB: 19,    // v1.18: the dressed stone a Lodestone stands on
     BEDROCK: 20, // v2.0: the floors between the deep world's bands, and the arenas' walls: nothing breaks or melts it
+    HARDSTONE: 21, // v1.37: seams that seal the diggers' vaults; no spell breaks it, only a golem with Delver's claws digs it
   };
 
   const materials = [];
@@ -65,6 +66,8 @@ const KData = (() => {
     colors: [[22, 20, 30], [26, 24, 36], [19, 17, 26], [30, 28, 40]] };
   materials[M.SLAB] = { desc: 'The dressed stone a Lodestone stands on. Unbreakable.', name: 'Lodestone footing', state: 'static', solid: true, hard: true, fixed: true, density: 99,
     colors: [[112, 110, 130], [102, 100, 120], [122, 120, 140], [96, 94, 114]] };
+  materials[M.HARDSTONE] = { desc: 'Hardstone. No spell breaks it.', name: 'Hardstone', state: 'static', solid: true, hard: true, fixed: true, density: 99,
+    colors: [[92, 66, 58], [74, 52, 48], [104, 76, 64], [64, 46, 44]] };
   materials[M.BRICK] = { desc: 'Old masonry. Hands cannot dig it; blasts and digging spells break it.', name: 'Brick', state: 'static', solid: true, density: 99,
     colors: [[150, 136, 114], [138, 124, 104], [162, 148, 122], [126, 114, 98]] };
 
@@ -629,7 +632,7 @@ const KData = (() => {
       stormCrown:  { slot: 'head', name: 'Storm crown', stats: { lightning: 1.5 }, trait: 'chain', desc: 'Bolt and Arc jump to one more target.' },
       emberVisor:  { slot: 'head', name: 'Ember visor', stats: { fire: 1.5 }, trait: 'burn', desc: 'Your fire spells set enemies burning.' },
       deepCore:    { slot: 'core', name: 'Deep core', stats: { mana: 2 }, desc: 'A dense stone. More mana.' },
-      magmaHeart:  { slot: 'core', name: 'Magma heart', stats: { vitality: 1.5 }, trait: 'magmaproof', desc: 'Fire and magma no longer hurt you. You can wade through magma.' },
+      magmaHeart:  { slot: 'core', name: 'Cinder hide', stats: { vitality: 1.5 }, trait: 'cinderskin', desc: 'Fire, burning and magma hurt you half as much.' },   // v1.37: wading through magma became the Ember heart's (a power), so a runestone cannot be the key to a magma well
       tidalCore:   { slot: 'core', name: 'Tidal core', stats: { water: 1.5 }, trait: 'tidal', desc: 'Steam flight, Flame jet, Plasma thrust, Water jet and Storm glide cost no mana while you are in or just above water.' },
       crucible:    { slot: 'core', name: 'Crucible', stats: { fire: 2 }, trait: 'melt', desc: 'Your fire melts rock: Fireball, Fire nova, Flare and Ember lance turn rock into magma.', rare: true },
       quarryFists: { slot: 'arms', name: 'Quarry fists', stats: { attack: 1.5 }, trait: 'quarry', desc: 'Spells with earth knock enemies back much harder.' },
@@ -762,7 +765,14 @@ const KData = (() => {
       ] },
   ];
 
-  return { M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
+  // v1.37 (plan step 2): powers, the keys. Each comes from a fall the cave records in `defeated` (so it is saved and
+  // shared in co-op with no state of its own), is always on, and opens one kind of barrier. More come with step 6.
+  const powers = {
+    claws: { name: "Delver's claws", from: 'champ:delver', trait: 'claws', desc: 'Walking into hardstone digs it, slowly.' },
+    ember: { name: 'Ember heart', from: 'emberwyrm', trait: 'magmaproof', desc: 'Fire and magma no longer hurt you. You wade through magma.' },
+  };
+
+  return { powers, M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
     world: { w: 3072, h: 1536, chunk: 32 },
     // v2.0, the deep world (DESIGN.md, "The deep world: plan"): one world, three bands stacked under the waking hall,
     // separated by bedrock floors whose only way through is each band's arena. The game since v1.31; the old caves are

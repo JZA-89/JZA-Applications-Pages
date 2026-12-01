@@ -8,7 +8,7 @@
 const KGame = (() => {
   const Math = KMath;   // the same arithmetic on every device (dmath.js)
   const { M, spells, spellKey, player: PD, dummy: DD, step: DT } = KData;
-  const FIXED_M = m => m === M.BEDROCK || m === M.SLAB;   // v2.0: what nothing passes through or changes
+  const FIXED_M = m => m === M.BEDROCK || m === M.SLAB || m === M.HARDSTONE;   // v2.0: what nothing passes through or changes (v1.37: and hardstone, or Blink would step past a vault's seal)
   const { World, makeRng, STATE, SOLID, ST } = KWorld;
   const counts = new Int32Array(KData.materials.length);
   const UI_CALLS = new Set(['spendPoint', 'equip', 'unequip', 'buyPoint', 'levelUpRune', 'breakRune', 'travel', 'setRegen', 'seeRune']);
@@ -268,6 +268,7 @@ const KGame = (() => {
         for (const k in T.stats) a[k] = (a[k] || 0) + RU.value(T.stats[k], r.tier, r.level);
         if (T.trait) p.traits.add(T.trait);
       }
+      for (const id of this.powersHeld()) p.traits.add(KData.powers[id].trait);   // v1.37: powers, from what the cave has seen fall
       const v = id => a[id] || 0;
       p.speedMul = 1 + 0.05 * v('speed');
       p.stats.attack = 10 + v('attack');
@@ -280,6 +281,15 @@ const KGame = (() => {
       p.hp = Math.min(p.maxHp, Math.max(1, hpFrac * p.maxHp));
       p.mana = Math.min(p.maxMana, mFrac * p.maxMana);
       p.regenMul = 1 + 0.08 * v('focus') + B.regen;
+    }
+    // v1.37 (plan step 2): the powers held, from the falls recorded in `defeated` (KData.powers), so they are saved and
+    // shared in co-op with no state of their own. defeat(id) records a fall and announces any power it gives.
+    powersHeld() { const out = []; if (this.defeated) for (const id in KData.powers) if (this.defeated.has(KData.powers[id].from)) out.push(id); return out; }
+    defeat(id) {
+      const before = new Set(this.powersHeld());
+      this.defeated.add(id);
+      for (const k of this.powersHeld()) if (!before.has(k)) { const P = KData.powers[k]; this.events.push({ type: 'toast', kind: 'big', text: `${P.name} · ${P.desc}` }); this.events.push({ type: 'power', id: k }); }
+      for (const pl of this.players) this.applyStats(pl);
     }
     // Lasting gifts from the cave: each boss core, each champion beaten and each
     // rune tablet read makes the golem a little greater for good (KData.treasure.boons).
@@ -365,14 +375,14 @@ const KGame = (() => {
     openCache(p, c) {
       const T = KData.treasure, RU = KData.runes;
       this.opened.add(c.id);
-      const shards = T.shards(c.level);
+      const shards = T.shards(c.level) * (c.sealed ? 3 : 1);   // v1.37: behind a barrier, three times the shards, the best grade and always a tome
       p.shards = (p.shards || 0) + shards;
       // a runestone a grade better than a drop would usually be; deep caches may hold the Crucible
       const crucible = this.rand() < T.crucibleChance(c.level) && !this.hasRune(p, 'crucible');
-      const rune = crucible ? this.makeRune(c.level, { type: 'crucible', tier: 2 }) : this.makeRune(c.level, { tier: Math.min(2, RU.tierFor(c.level, this.rand()) + 1) });
+      const rune = crucible ? this.makeRune(c.level, { type: 'crucible', tier: 2 }) : this.makeRune(c.level, { tier: c.sealed ? 2 : Math.min(2, RU.tierFor(c.level, this.rand()) + 1) });
       if (p.inventory.length < RU.bag) { rune.fresh = 1; p.inventory.push(rune); } else this.dropRune(c.x, c.y - 6, rune);
       this.events.push({ p: p.id, type: 'toast', kind: 'loot', text: `Relic cache opened · ${RU.types[rune.type].name} (${RU.tiers[rune.tier].name}) · ${shards} shards` });
-      if (this.rand() < KData.treasure.tomeChance) this.tome(p, null, KData.treasure.tierFor(c.level));
+      if (c.sealed || this.rand() < KData.treasure.tomeChance) this.tome(p, null, KData.treasure.tierFor(c.level));
       this.gainXp(p, T.xp(c.level), 'cache');
       this.sfx('cache', c.x, c.y);
       this.burst(c.x, c.y - 4, 24, [[255, 211, 122], [255, 240, 200]], 120);
@@ -713,7 +723,7 @@ const KGame = (() => {
       for (const t of this.tablets) if (Math.abs(wx - t.x) < 5 && wy > t.y - 12 && wy < t.y + 1)
         return this.read.has(t.id) ? ['Rune tablet (read)', 'You have learned what it had to teach.'] : [`Rune tablet · Level ${t.level}`, 'Runes cut into a standing slab. Touch it to learn a special spell.'];
       for (const c of this.world.caches) if (Math.abs(wx - c.x) < 6 && wy > c.y - 7 && wy < c.y + 1) {
-        const how = { buried: 'Buried in the dirt. Dig to it.', rock: 'Sealed inside rock. Only fire that melts rock reaches it.', magma: 'At the bottom of a magma pool. Wade, or cool the magma with water and dig.', flooded: 'At the bottom of a flooded basin. Swim down to it.', shrine: 'On an old shrine, in plain sight.', vault: 'At the bottom of a sunken vault. Swim down to it.', mine: 'At the end of an old mine.', 'flooded mine': 'At the flooded end of an old mine. Swim to it.', grotto: 'In a hidden grotto behind a chamber wall. Look for crystal in the wall.', forge: 'Inside a cold forge, behind its coal.', high: 'High in the ceiling. Fly, climb or build up to it.', camp: 'On a bunk in an old diggers\' camp.', ossuary: 'In a niche of an ossuary, among the bones.', 'flooded stair': 'At the foot of a flooded stair. Swim down to it.', lift: 'On a broken lift, left hanging under its winch.' }[c.kind];
+        const how = { buried: 'Buried in the dirt. Dig to it.', rock: 'Sealed inside rock. Only fire that melts rock reaches it.', magma: 'At the bottom of a magma pool. Wade, or cool the magma with water and dig.', flooded: 'At the bottom of a flooded basin. Swim down to it.', shrine: 'On an old shrine, in plain sight.', vault: 'At the bottom of a sunken vault. Swim down to it.', mine: 'At the end of an old mine.', 'flooded mine': 'At the flooded end of an old mine. Swim to it.', grotto: 'In a hidden grotto behind a chamber wall. Look for crystal in the wall.', forge: 'Inside a cold forge, behind its coal.', high: 'High in the ceiling. Fly, climb or build up to it.', camp: 'On a bunk in an old diggers\' camp.', ossuary: 'In a niche of an ossuary, among the bones.', 'flooded stair': 'At the foot of a flooded stair. Swim down to it.', lift: 'On a broken lift, left hanging under its winch.', sealed: 'In a vault sealed with hardstone.', 'magma well': 'At the bottom of a well of magma.' }[c.kind];
         return this.opened.has(c.id) ? ['Relic cache (empty)', 'Already opened.'] : [`Relic cache · Level ${c.level}`, `${how} Touch it to open it.`];
       }
       return null;
@@ -1001,7 +1011,7 @@ const KGame = (() => {
       const last = !this.world.deep || b.band === 2;
       if (last) this.events.push({ type: 'ending' });
       else { this.world.openGate(b.band); this.events.push({ type: 'gate', band: b.band }); }
-      this.defeated.add(b.type); this.cores.add(B.region); for (const pl of this.players) this.applyStats(pl);
+      this.cores.add(B.region); this.defeat(b.type);
       this.gainXp(p, KData.progression.killXp(b.level, 'crawler', false) * B.xpMul, 'boss');
       p.shards = (p.shards || 0) + B.shardsMul * b.level;
       // each cave's last fight teaches something: the best of the fourth circle, then Cataclysm, then the best you do not yet know
@@ -2259,7 +2269,7 @@ const KGame = (() => {
       // experience to whoever hit it last (hazards a player caused count for 8 s)
       if (a.kind !== 'player' && a.kind !== 'dummy' && a.lastHitBy && this.time - a.lastHitAt < 8 && !a.lastHitBy.dead)
         this.shareXp(a, a.lastHitBy, Math.max(1, Math.round(KData.progression.killXp(a.level || 1, a.kind, a.elite) * (a.champion ? KData.champions.xp : 1) * KData.progression.underLevel(a.lastHitBy.level - (a.level || 1)))), 'kill');
-      if (a.champion) { this.defeated.add('champ:' + a.kind); for (const pl of this.players) this.applyStats(pl); }   // v1.01: however it fell
+      if (a.champion) this.defeat('champ:' + a.kind);   // v1.01: however it fell
       if (a.champion && a.lastHitBy) {
         // a champion falls for good: a Legendary runestone, a tome and shards
         const q = a.lastHitBy, RU = KData.runes, r = this.makeRune(a.level + 1, { tier: 3 });
@@ -3560,25 +3570,31 @@ const KGame = (() => {
       return Math.max(-PD.dig.maxUp, Math.min(1, s));   // it can walk down any ramp it digs, but can only climb a gentle one
     }
     clawDig(a, dir) {
-      const w = this.world, D = PD.dig, slope = this.digSlope(a, dir);
+      const w = this.world, D = PD.dig, slope = this.digSlope(a, dir), claws = this.has(a, 'claws');
       const top0 = Math.floor(a.y - a.h) - D.room, bottom0 = Math.floor(a.y - 0.001);
       let dug = 0, x0 = 1e9, x1 = -1e9, top = top0, bottom = bottom0;
       for (let k = 0; k < D.depth; k++) {
         const cx = dir > 0 ? Math.floor(a.x + a.w / 2) + k : Math.floor(a.x - a.w / 2 - 0.001) - k;
         if (cx < 10 || cx > w.w - 10) break;
-        let rock = false;
+        let rock = false, hard = false;
         // down: the floor ahead goes too; up: the whole opening rises, leaving a step
         const off = Math.round(slope * (k + 1)), ct = top0 + Math.min(0, off), cb = bottom0 + off;
         top = Math.min(top, ct); bottom = Math.max(bottom, cb);
         for (let cy = ct; cy <= cb; cy++) {
-          const m = w.get(cx, cy);
+          let m = w.get(cx, cy);
+          if (m === M.HARDSTONE && claws) {   // v1.37: Delver's claws dig hardstone, one column a stroke (dirt goes several at once)
+            hard = true;
+            w.building = true; w.set(cx, cy, M.EMPTY); w.building = false; dug++; x0 = Math.min(x0, cx); x1 = Math.max(x1, cx);
+            if (this.rand() < 0.2) this.parts.push({ x: cx + 0.5, y: cy, vx: -dir * (20 + this.rand() * 50), vy: -30 - this.rand() * 50, g: 380, mat: M.EARTH, life: 2, owner: a });
+            continue;
+          }
           if (m === M.DIRT || m === M.MOSS || m === M.EARTH || m === M.CRYSTAL) {
             if (m === M.CRYSTAL) w.broken.push(cx, cy);   // crystal breaks into shards, as it does for a digging spell
             w.set(cx, cy, M.EMPTY); dug++; x0 = Math.min(x0, cx); x1 = Math.max(x1, cx);
             if (this.rand() < 0.12) this.parts.push({ x: cx + 0.5, y: cy, vx: -dir * (20 + this.rand() * 50), vy: -30 - this.rand() * 50, g: 380, mat: M.EARTH, life: 2, owner: a });
           } else if (SOLID[m]) rock = true;
         }
-        if (rock) break;   // something it cannot dig is in the way: no further this stroke
+        if (rock || hard) break;   // something it cannot dig is in the way, or a column of hardstone was dug: no further this stroke
       }
       // The golem is wider than one cell, so a sloping tunnel also needs room over its head (going up)
       // or the ground taken from under it (going down), across its own width.
@@ -3685,7 +3701,7 @@ const KGame = (() => {
       a.inMud = counts[M.MUD] > 4;
       const proof = this.has(a, 'magmaproof') || a.safeT > 0;
       const by = a.kind !== 'player' && (counts[M.FIRE] || counts[M.EMBER] || counts[M.ACID]) ? this.culprit(a.x, a.y) : null;   // a creature burnt or dissolved: whose doing
-      const fireMul = proof ? 0 : this.affinity(a, 'fire'), flameMul = a.flameT > 0 ? 0 : fireMul;   // flameT: your own held spell's flames
+      const fireMul = proof ? 0 : this.affinity(a, 'fire') * (this.has(a, 'cinderskin') ? 0.5 : 1), flameMul = a.flameT > 0 ? 0 : fireMul;   // flameT: your own held spell's flames
       if (counts[M.FIRE] && flameMul) { this.hurt(a, PD.hurt.fire * fireMul * DT * Math.min(1, counts[M.FIRE] / 4), 0, 0, 'fire', by); if (a.kind !== 'player') a.burnT = Math.max(a.burnT || 0, 1.5); }
       if (counts[M.MAGMA] && fireMul) this.hurt(a, PD.hurt.magma * fireMul * DT * Math.min(1, counts[M.MAGMA] / 4), 0, 0, 'magma');
       if (counts[M.EMBER] && flameMul) this.hurt(a, PD.hurt.ember * fireMul * DT * Math.min(1, counts[M.EMBER] / 3), 0, 0, 'fire', by);
@@ -3694,7 +3710,7 @@ const KGame = (() => {
       if (a.burnT > 0) {
         // burning (Ember visor): 6 a second for 3 s, from whoever set it
         a.burnT -= DT;
-        this.hurt(a, 6 * DT, 0, 0, 'burn', a.burnBy && !a.burnBy.dead ? a.burnBy : null, 'fire+fire');
+        this.hurt(a, 6 * DT * (this.has(a, 'cinderskin') ? 0.5 : 1), 0, 0, 'burn', a.burnBy && !a.burnBy.dead ? a.burnBy : null, 'fire+fire');
         if (a.dead) return;
         if (this.rand() < 0.3) this.burst(a.x + (this.rand() - 0.5) * a.w, a.y - this.rand() * a.h, 1, [[255, 150, 52], [255, 214, 120]], 30);
       }
