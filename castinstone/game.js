@@ -28,6 +28,7 @@ const KGame = (() => {
       const kept = keepPlayers ? this.players : null, explored = keepPlayers && this.world ? this.world.explored : null;
       this.world = world || (this.deep ? new World(this.seed, 0, 0, { deep: true }) : new World(this.seed, this.depth * KData.cave.depthLevels, this.act));   // co-op hands over a cave already built
       if (explored) this.world.explored.set(explored);
+      if (this.world.surprises) for (const B of this.world.surprises.burrows) { B.t = 0; B.warn = null; }   // (v1.53: the Burrower starts afresh on every build, so a co-op host and guest keep in step)
       this.rand = makeRng(this.seed + 17);
       this.time = 0;
       this.projectiles = [];
@@ -3359,13 +3360,13 @@ const KGame = (() => {
     // three show what is coming before it lands. Returns true while one is under way.
     // v1.47 (plan step 6): the champions' lairs (world.buildChampionLairs). Each has one thing that turns the fight:
     //   Slate Colossus: slabs on wooden props; a prop burnt through brings its slab down, and the slab crushes what is under it
-    //   Lantern Queen: lamps; near a lit one she is veiled (a third of the damage); water puts a lamp out for good
+    //   Lantern Queen: lamps; near a lit one she is veiled (30% of the damage); water puts a lamp out for good
     //   Deepjaw: a pit of loose earth; where water has made it mud she cannot swim, and she is thrown up, open, for 3 s
     //   The Mirror: crystals; it steps out of the one nearest you, and while any stands it takes half; with none, half again
     //   Thousand Spines: a pool; while the water round it is charged, it takes 12% of its health a second
     //   Pale Regent: a furnace bed of coal; unlit it hides in the walls (half the damage); lit, it cannot pass rock and takes more
     //   The Tusk: a bridge over a drop; falling in hurts it (a quarter of its health) and leaves it open for 3 s
-    //   The Strangler: a thicket that grows back (up to 40 cells a second); while half of it stands, a third of the damage
+    //   The Strangler: a thicket that grows back (up to 40 cells a second); while half of it stands, 35% of the damage
     //   The Gardener: beds of glowing lichen; within reach of a live one it heals 1.2% a second; flooded or burnt, a bed dies
     lairMul(e) {
       const L = e.lair;
@@ -3436,7 +3437,7 @@ const KGame = (() => {
         let live = false;
         for (const b of L.beds) { if (b.dead) continue;
           let wet = 0; for (let x = b.x - 9; x <= b.x + 9; x++) { const m = w.get(x, b.y - 1); if (m === M.WATER) wet++; }
-          if (frac(b.cells, M.MOSS) < 0.4 || wet > 7) { b.dead = true; this.burst(b.x, b.y - 2, 12, [[90, 120, 100], [60, 70, 66]], 50); continue; }
+          if (frac(b.cells, M.MOSS) < 0.4 || wet > 9) { b.dead = true; this.burst(b.x, b.y - 2, 12, [[90, 120, 100], [60, 70, 66]], 50); continue; }
           if (Math.hypot(b.x - e.x, b.y - e.y) < 90) live = true; }
         if (live && !e.dead && e.hp < e.maxHp) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.012 * DT); if (this.rand() < 0.15) this.burst(e.x, e.y - e.h / 2, 1, [[130, 240, 150]], 30); }
       }

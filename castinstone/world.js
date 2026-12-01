@@ -1859,6 +1859,10 @@ const KWorld = (() => {
           const x0 = hx - 30, x1 = hx + 30, D = 30;
           { for (let y = fy; y <= fy + D + 6; y++) for (let x = x0 - 3; x <= x1 + 3; x++) if (!FIXED[at(x, y)]) put(x, y, y < fy + 4 ? M.WOOD : x >= x0 && x <= x1 && y < fy + D + 4 ? M.EMPTY : M.ROCK);
             L.drop = { x0, x1, y0: fy + 4, y1: fy + D + 4 }; L.ok = true;
+            // (v1.53, audit: what was set down over the drop stood on the bridge and hung in the air once it burned: it goes to the floor beside it)
+            const off = q => q.x >= x0 - 6 && q.x <= x1 + 6 && q.y >= fy - 2 && q.y <= fy + 2;
+            for (const q of this.caches) if (off(q) && !q.sealed) { q.x = q.x < hx ? x0 - 10 : x1 + 10; q.y = this.floorBelow(q.x, fy - 4); }
+            for (const e of this.echoes || []) if (off(e)) { const d = this.decor.find(o => o.name === 'remains' && o.x === e.x - 6 && o.y === e.y - 5); e.x = e.x < hx ? x0 - 16 : x1 + 16; e.y = this.floorBelow(e.x, fy - 4); if (d) { d.x = e.x - 6; d.y = e.y - 5; } }
           }
         } else if (c.kind === 'lasher') {   // a thicket that grows back: burn it back to reach the Strangler
           L.thicket = [];
@@ -1896,14 +1900,16 @@ const KWorld = (() => {
       for (let y = y0; y <= y1; y += 2) for (let xx = x0; xx <= x1; xx += 2) if (FIXED[mat[y * w + xx]] || mat[y * w + xx] === M.BRICK) return false;
       return true;
     }
+    // caches and the diggers' remains a room took the ground from are set down on its floor
+    reseat(x, fy, half, up) { for (const q of this.caches) if (Math.abs(q.x - x) < half + 4 && q.y > fy - up - 4 && q.y <= fy + 2 && !q.sealed) q.y = this.floorBelow(q.x, Math.min(q.y, fy) - 2);
+      for (const e of this.echoes || []) if (Math.abs(e.x - x) < half + 4 && e.y > fy - up - 4 && e.y <= fy + 2) { const d = this.decor.find(o => o.name === 'remains' && o.x === e.x - 6 && o.y === e.y - 5); e.y = this.floorBelow(e.x, Math.min(e.y, fy) - 2); if (d) d.y = e.y - 5; } }
     buildLandmarks() {
       const { w, mat } = this, nodes = this.nodes, R = makeRng(this.seed ^ 0x1a2d3a);
       this.landmarks = [];
       const at = (x, y) => mat[y * w + x], put = (x, y, m) => { const i = y * w + x; if (FIXED[mat[i]]) return i; mat[i] = m; this.life[i] = 0; return i; };
-      const arch = (x, fy, rx, ry) => { for (let y = fy - ry - 2; y < fy; y++) for (let xx = x - rx - 2; xx <= x + rx + 2; xx++) { const ex = (xx - x) / rx, ey = (y - fy) / ry; if (ex * ex + ey * ey < 1) put(xx, y, M.EMPTY); } };
+      const arch = (x, fy, rx, ry) => { for (let y = fy - ry - 8; y < fy + 2; y++) for (let xx = x - rx - 8; xx <= x + rx + 8; xx++) { const ex = (xx - x) / rx, ey = (y - fy) / ry, d = ex * ex + ey * ey; if (d < 1) { if (y < fy) put(xx, y, M.EMPTY); } else if (d < 1.3 && STATE[at(xx, y)] === ST.liquid) put(xx, y, M.ROCK); } };   // (v1.53: a pool the arch cuts would pour in: its edge is stone)
       const floor = (x, fy, half, d) => { for (let y = fy; y < fy + d; y++) for (let xx = x - half; xx <= x + half; xx++) if (!SOLID[at(xx, y)]) put(xx, y, M.DIRT); };
-      const reseat = (x, fy, half, up) => { for (const q of this.caches) if (Math.abs(q.x - x) < half + 4 && q.y > fy - up - 4 && q.y <= fy + 2 && !q.sealed) q.y = this.floorBelow(q.x, Math.min(q.y, fy) - 2);
-        for (const e of this.echoes || []) if (Math.abs(e.x - x) < half + 4 && e.y > fy - up - 4 && e.y <= fy + 2) { const d = this.decor.find(o => o.name === 'remains' && o.x === e.x - 6 && o.y === e.y - 5); e.y = this.floorBelow(e.x, Math.min(e.y, fy) - 2); if (d) d.y = e.y - 5; } };
+      const reseat = (x, fy, half, up) => this.reseat(x, fy, half, up);
       const cand = (b, lo, hi, minR) => nodes.filter(n => n.band === b && !n.hub && !n.lair && n.rx >= minR && n.y > this.bandTop(b) + lo && n.y < this.bandTop(b) + hi);
       const D = KData.deep;
       // 1. the diggers' town: three houses of brick, each with two doors and a lamp, in the chambers nearest the waking hall
@@ -1923,7 +1929,7 @@ const KWorld = (() => {
         }
         if (houses.length) this.landmarks.push({ kind: 'town', band: 0, x: houses[0].x, y: houses[0].y, half: 30, houses }); }
       // 2. the Sunless Sea: a lake under a high arch; its two sunken rooms are tide wells' caches (a current up them)
-      { for (const [RX, UP, DN] of [[140, 58, 50], [110, 52, 44]]) for (const n of cand(1, 100, D.band * 0.75, 22).sort((a, c) => (c.rx * c.ry) - (a.rx * a.ry))) {   // (a smaller lake where the larger fits nowhere)
+      { for (const list of [cand(1, 100, D.band * 0.75, 22), cand(1, 60, D.band * 0.9, 14)]) for (const [RX, UP, DN] of [[140, 58, 50], [110, 52, 44], [80, 46, 36]]) for (const n of list.sort((a, c) => (c.rx * c.ry) - (a.rx * a.ry))) {   // (a smaller lake where the larger fits nowhere; v1.53: then smaller chambers, deeper in the band)
           if (this.landmarks.some(L => L.kind === 'sea')) break;
           const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
           if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, RX, UP, DN, true)) continue;
@@ -1988,11 +1994,15 @@ const KWorld = (() => {
         break;
       }
       // the dam: a room in the first band's lower half, water to the left of a brick wall, a cache on the wall
-      for (const n of this.nodes.filter(q => q.band === 0 && !q.hub && !q.lair && q.rx >= 26 && q.y > this.bandTop(0) + D.band * 0.4).sort((a, b) => (b.rx - a.rx) || (a.x - b.x))) {
+      const S = this.surprises, baitIn = (x, fy, half, up) => S.bait && Math.abs(S.bait.x - x) < half + 24 && S.bait.y > fy - up - 70 && S.bait.y < fy + 40;   // (v1.53: a room never carves the bait away)
+      for (const [lo, minR] of [[0.4, 26], [0.25, 22], [0.12, 16]]) { if (S.dam) break;   // (v1.53: a looser second pass where the first finds no room)
+      for (const n of this.nodes.filter(q => q.band === 0 && !q.hub && !q.lair && q.rx >= minR && q.y > this.bandTop(0) + D.band * lo).sort((a, b) => (b.rx - a.rx) || (a.x - b.x))) {
         const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
-        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 0, 64, 44, 4, true)) continue;
+        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 0, 64, 44, 4, true) || baitIn(x, fy, 64, 44)) continue;
         for (let y = fy - 46; y < fy; y++) for (let xx = x - 66; xx <= x + 66; xx++) { const ex = (xx - x) / 64, ey = (y - fy) / 44; if (ex * ex + ey * ey < 1) put(xx, y, M.EMPTY); }
         for (let y = fy; y < fy + 6; y++) for (let xx = x - 62; xx <= x + 62; xx++) if (!SOLID[at(xx, y)]) put(xx, y, M.ROCK);
+        for (let y = fy - 30; y < fy + 4; y++) for (let xx = x - 80; xx < x + 18; xx++) { const ex = (xx - x) / 64, ey = Math.min(0, y - fy) / 44, d = ex * ex + ey * ey; if ((d >= 1 || y >= fy) && d < 1.45 && !SOLID[at(xx, y)]) put(xx, y, M.DIRT); }   // (v1.53, audit: the water side is lined, so it stays behind the dam until it breaks; earth, so no way is sealed)
+        this.reseat(x, fy, 64, 44);
         const dx = x + 18, top = fy - 26, dam = [];
         for (let y = top; y < fy; y++) for (let xx = dx; xx < dx + 5; xx++) dam.push(put(xx, y, M.BRICK));
         for (let y = top + 3; y < fy; y++) for (let xx = x - 64; xx < dx; xx++) { const ex = (xx - x) / 64, ey = (y - fy) / 44; if (ex * ex + ey * ey < 1 && at(xx, y) === M.EMPTY) put(xx, y, M.WATER); }
@@ -2000,9 +2010,10 @@ const KWorld = (() => {
         this.surprises.dam = { cache: ci, cells: dam, x: dx + 2, y: top };
         this.landmarks.push({ kind: 'dam', band: 0, x, y: fy, half: 64 });
         break;
-      }
-      // the dark: a chamber of the second band hung with six lamps
-      for (const n of this.nodes.filter(q => q.band === 1 && !q.hub && !q.lair && q.rx >= 34 && q.y > this.bandTop(1) + 150 && q.y < this.bandTop(1) + D.band * 0.7).sort((a, b) => b.rx - a.rx)) {
+      } }
+      // the dark: a chamber of the second band hung with four to six lamps (six are tried; one with no roof in reach is left out)
+      for (const [minR, hi] of [[34, 0.7], [28, 0.85]]) { if (S.dark) break;
+      for (const n of this.nodes.filter(q => q.band === 1 && !q.hub && !q.lair && q.rx >= minR && q.y > this.bandTop(1) + 150 && q.y < this.bandTop(1) + D.band * hi).sort((a, b) => b.rx - a.rx)) {
         const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
         if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, 50, 30, 4)) continue;
         const lamps = [];
@@ -2010,23 +2021,27 @@ const KWorld = (() => {
         if (lamps.length < 4) continue;
         this.surprises.dark = { x, y: fy, r: Math.max(60, n.rx + 30), lamps };
         break;
-      }
+      } }
       // the other golem (second band): a room of its own, where it stands as if asleep
-      for (const n of this.nodes.filter(q => q.band === 1 && !q.hub && !q.lair && q.rx >= 24 && q.y > this.bandTop(1) + D.band * 0.3 && q.y < this.bandTop(1) + D.band * 0.8).sort((a, b) => b.rx - a.rx)) {
+      for (const [lo, hi, minR, far] of [[0.3, 0.8, 24, 300], [0.15, 0.9, 16, 200]]) { if (S.golem) break;   // (v1.53, audit: it was missing from about one world in eight; a looser second pass)
+      for (const n of this.nodes.filter(q => q.band === 1 && !q.hub && !q.lair && q.rx >= minR && q.y > this.bandTop(1) + D.band * lo && q.y < this.bandTop(1) + D.band * hi).sort((a, b) => b.rx - a.rx)) {
         const x = Math.round(n.x), fy = this.floorBelow(x, Math.round(n.y));
-        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, 70, 44, 4) || (this.champLairs || []).some(L => Math.hypot(L.x - x, L.y - fy) < 300)) continue;
+        if (fy - n.y > n.ry + 8 || !this.siteOK(x, fy, 1, 70, 44, 4) || (this.champLairs || []).some(L => Math.hypot(L.x - x, L.y - fy) < far)) continue;
+        if (S.dark && Math.hypot(S.dark.x - x, S.dark.y - fy) < S.dark.r + 90) continue;   // (never over the dark's lamps)
         for (let y = fy - 46; y < fy; y++) for (let xx = x - 72; xx <= x + 72; xx++) { const ex = (xx - x) / 70, ey = (y - fy) / 44; if (ex * ex + ey * ey < 1) put(xx, y, M.EMPTY); }
         for (let y = fy; y < fy + 6; y++) for (let xx = x - 68; xx <= x + 68; xx++) if (!SOLID[at(xx, y)]) put(xx, y, M.SLAB);
+        this.reseat(x, fy, 70, 44);
         this.enemyHomes.push({ x, y: fy, kind: 'hollow', level: this.levelAt(x, fy) + 1, biome: this.regionAt(x, fy, this.seed), hollow: true });
         this.surprises.golem = { x, y: fy };
         break;
-      }
+      } }
       // the Burrower's grounds: two in each of the first two bands, in the middle of the band, in soft ground
       for (let b = 0; b < 2; b++) {
         let made = 0;
-        for (const n of this.nodes.filter(q => q.band === b && !q.hub && !q.lair && !q.arrival && q.y > this.bandTop(b) + D.band * 0.25 && q.y < this.bandTop(b) + D.band * 0.75).sort((a, c) => ((a.x * 13 + a.y * 7) % 101) - ((c.x * 13 + c.y * 7) % 101))) {
+        for (const [lo, hi] of [[0.25, 0.75], [0.12, 0.88]]) for (const n of this.nodes.filter(q => q.band === b && !q.hub && !q.lair && !q.arrival && q.y > this.bandTop(b) + D.band * lo && q.y < this.bandTop(b) + D.band * hi).sort((a, c) => ((a.x * 13 + a.y * 7) % 101) - ((c.x * 13 + c.y * 7) % 101))) {   // (v1.53: a wider window where the middle has too little room)
           if (made >= 2) break;
           if (this.burrowsNear(n.x, n.y, 500) || this.lodestones.some(l => Math.hypot(l.x - n.x, l.y - n.y) < 220) || (this.champLairs || []).some(L => L.ok && Math.hypot(L.x - n.x, L.y - n.y) < 250)) continue;
+          if (!this.burrowClear(Math.round(n.x), this.floorBelow(Math.round(n.x), Math.round(n.y)))) continue;   // (v1.53, audit: it hunted golems in the other golem's hall, the dark, the landmarks and an arena)
           let soft = 0, all = 0; for (let y = n.y - 80; y < n.y + 80; y += 4) for (let x = n.x - 120; x < n.x + 120; x += 4) { const q = at(Math.round(x), Math.round(y)); if (SOLID[q]) { all++; if (q === M.DIRT || q === M.EARTH) soft++; } }
           if (!all || soft < all * 0.6) continue;
           // and a seam of hardstone in its floor here and there, to stand against
@@ -2035,6 +2050,16 @@ const KWorld = (() => {
           this.surprises.burrows.push({ x: Math.round(n.x), y: fy, r: 170, band: b }); made++;
         }
       }
+    }
+    // a Burrower ground (radius 170) keeps clear of every other planned place
+    burrowClear(x, y) {
+      const S = this.surprises, R = 170;
+      if (S.golem && Math.hypot(S.golem.x - x, S.golem.y - y) < R + 110) return false;
+      if (S.dark && Math.hypot(S.dark.x - x, S.dark.y - y) < R + S.dark.r + 20) return false;
+      if (S.bait && Math.hypot(S.bait.x - x, S.bait.y - y) < R + 30) return false;
+      for (const L of this.landmarks || []) for (const q of L.houses || [L]) if (Math.abs(q.x - x) < R + (L.houses ? 30 : L.half) + 20 && Math.abs(q.y - y) < R + 70) return false;
+      for (const L of this.lairs) if (Math.abs(L.x - x) < R + L.rx * 1.3 && Math.abs(L.y - y) < R + L.ry * 2.4) return false;
+      return true;
     }
     burrowsNear(x, y, d) { return this.surprises && this.surprises.burrows.some(B => Math.hypot(B.x - x, B.y - y) < d); }
 
@@ -2325,7 +2350,7 @@ const KWorld = (() => {
     openGate(band) {
       const g = this.gates && this.gates[band]; if (!g || !g.cells || g.open) return;
       g.open = true; this.building = true;
-      for (const i of g.cells) { this.put(i, M.EMPTY); this.wakeAt(i % this.w, (i / this.w) | 0); }
+      for (const i of g.cells) if (this.mat[i] === M.BEDROCK) { this.put(i, M.EMPTY); this.wakeAt(i % this.w, (i / this.w) | 0); }   // (v1.53: only what is still bedrock: a co-op guest's world already holds the host's cells there, settled)
       this.building = false;
     }
 

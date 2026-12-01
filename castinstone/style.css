@@ -493,7 +493,7 @@ body[data-device="touch"][data-mode="play"] #touch { animation: hudIn .5s ease .
   .tab { padding: 8px 12px; font-size: 13px; } .chip { font-size: 11.5px; padding: 4px 8px 4px 6px; }
   .shell-body { padding-top: 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .seg { margin-bottom: 8px; } .seg button { padding: 7px 12px; }
-  .lede { font-size: 13px; line-height: 1.5; margin-bottom: 10px; } .note { font-size: 12px; margin-top: 8px; }
+  .lede { font-size: 13px; line-height: 1.5; margin-bottom: 10px; } .note { font-size: 12.5px; margin-top: 8px; }
   h2.rule { font-size: 11.5px; } .view-game h2.rule { margin: 8px 0 6px; }
   .jt { padding: 7px 6px 6px; gap: 2px; } .jt svg { width: 16px; height: 16px; } .jt b { font-size: 17px; } .jt i { display: none; }
   .golem { grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; justify-items: start; align-items: center; gap: 2px 10px; padding: 8px 10px; text-align: left; }
@@ -775,13 +775,28 @@ body[data-device="touch"] .btn kbd, body[data-device="pad"] #btnLeave kbd { disp
 body[data-device="touch"] .orbbtn { min-width: 40px; min-height: 40px; }
 body[data-device="touch"] .btn.small, body[data-device="touch"] .seg button, body[data-device="touch"] .tab, body[data-device="touch"] .rebind, body[data-device="touch"] .book button { min-height: 40px; }
 body[data-device="touch"] .plus { min-width: 40px; min-height: 40px; }
-body[data-device="touch"] .ts-item { padding-top: 9px; padding-bottom: 9px; }
-body[data-device="touch"] .switch { width: 60px; height: 36px; } body[data-device="touch"] .switch i { width: 28px; height: 28px; } body[data-device="touch"] .switch[aria-checked="true"] i { transform: translateX(24px); }
+body[data-device="touch"] .ts-item { padding-top: 10px; padding-bottom: 10px; }
+body[data-device="touch"] .switch { width: 64px; height: 40px; } body[data-device="touch"] .switch i { width: 32px; height: 32px; } body[data-device="touch"] .switch[aria-checked="true"] i { transform: translateX(24px); }
+/* v1.53 (audit): the rest of what a finger presses reaches 40 too: icon-only tabs, the bar's main button on a phone on its side, links in notes */
+body[data-device="touch"] .tab { min-width: 40px; justify-content: center; }
+body[data-device="touch"] .bar .btn.primary { min-height: 40px; }
+body[data-device="touch"] .note a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+/* v1.53 (audit): a phone on its side shrank the title and pause menu's eight lines under 40 high and its save line under 11px:
+   there the lines after the first sit in two columns, so the menu hardly shrinks */
+@media (max-height: 520px) and (orientation: landscape) {
+  body[data-device="touch"] .ts-menu { grid-template-columns: auto auto; column-gap: 32px; }
+  body[data-device="touch"] .ts-go, body[data-device="touch"] .ts-save { grid-column: 1 / -1; }
+  body[data-device="touch"] .ts-item { padding-top: 11px; padding-bottom: 11px; }
+}
 /* nothing in the game's own display under 10, nothing in a menu under 11 */
 .gem small { font-size: max(10px, calc(var(--u) * 9px)); letter-spacing: .08em; }
 .gem.big small { font-size: 11px; letter-spacing: .1em; }
 .gem-pts { top: calc(var(--u) * -14px); right: calc(var(--u) * -12px); }   /* clear of the word LEVEL */
 .hud kbd { font-size: max(10px, calc(var(--u) * 10px)); }
+/* v1.53 (audit): these caps are drawn smaller (a transform), so their size is raised to stay 10 on screen */
+.hud .mapbox-foot kbd { font-size: max(12.2px, calc(var(--u) * 10px)); }
+.hud .plate .pc kbd { font-size: max(12.5px, calc(var(--u) * 10px)); }
+.hud .el kbd { font-size: max(calc(10px / (.5 + var(--u) * .28)), calc(var(--u) * 10px)); }
 .rr-disc .lv, .rr-chip .lv, .rr-disc .spare { font-size: 11px; }
 .mod { font-size: 12.5px; }
 @media (max-height: 520px) { .mod, .keyrow, .keygrid .keyrow, .bind-foot .note, .form dl { font-size: 12.5px; } }

@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.52';
+  const VERSION = 'v1.53';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -184,7 +184,10 @@
     $('specialsTitle').textContent = `Special spells · ${known.length} of ${ids.length}`;
     // by tier: the number of elements tells you how long an unknown one is
     const TIER = ['', 'First circle · three elements', 'Second circle · four elements', 'Third circle · five elements', 'Fourth circle · six elements', 'Fifth circle · seven elements'];
-    let html = '<p class="note" style="margin:0 0 4px">' + (game.world.deep ? 'Type one in its exact order, then left click. Each band holds nine, on rune tablets, behind locks and with its champions; the deeper the band, the higher the circle.' : 'Type one in its exact order, then left click. Tomes in relic caches, rune tablets, champions and the Emberwyrm teach them; the deeper the cave, the higher the circle.') + '</p>';
+    // v1.53 (audit): the words follow what is in your hands (touch named a mouse button)
+    const dev = KInput.device, castHow = dev === 'touch' ? 'cast it as a Shot' : dev === 'pad' ? 'press ' + KInput.label('pad', 'shot') : 'left click';
+    book.querySelectorAll('.hd small').forEach((el, k) => { const md = KData.modes[k]; el.textContent = dev === 'touch' ? '' : dev === 'pad' ? (md === 'lift' ? 'hold ' + KInput.label('pad', 'jump') + ' in the air' : KInput.label('pad', md)) : MODE_LABEL[md][1]; });
+    let html = '<p class="note" style="margin:0 0 4px">' + (game.world.deep ? `Type one in its exact order, then ${castHow}. Each band holds nine, on rune tablets, behind locks and with its champions; the deeper the band, the higher the circle.` : `Type one in its exact order, then ${castHow}. Tomes in relic caches, rune tablets, champions and the Emberwyrm teach them; the deeper the cave, the higher the circle.`) + '</p>';
     if (DEV) html += `<button type="button" class="btn ghost small" id="btnPeek" role="switch" aria-checked="${peekAll}">Testing: ${peekAll ? 'showing every spell' : 'show every spell'}</button>`;
     for (let t = 1; t <= 5; t++) {
       const list = ids.filter(id => S[id].tier === t), have = list.filter(id => known.includes(id)).length;
@@ -553,7 +556,7 @@
       if (!far || (t && !body.contains(t) && dy > 0)) return false; body.scrollBy({ top: dy * h * 0.8 }); return true; };
     // the nearest button in the direction pressed; one in line with this one beats one off to the side
     // down from a tab goes to the first control of that tab, in reading order
-    if (a.dy && body && cur.classList.contains('tab') && ![...body.querySelectorAll('button')].some(shown) && page(null, a.dy)) return;   // (v1.52, review: the Mastery tab before a rank is ready)
+    if (a.dy && body && cur.classList.contains('tab') && ![...body.querySelectorAll('button')].some(shown) && page(null, a.dy)) return;   // (v1.53, review: the Mastery tab before a rank is ready)
     if (a.dy > 0 && cur.classList.contains('tab')) { const f = [...wrap.querySelectorAll('.shell-body button')].filter(shown)[0]; if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); return; } }
     // v1.03: the four places round the golem on the Runestones tab have fixed neighbours (as MORPHOS's ring), since the
     // nearest-button rule sent Left from Core to Head
