@@ -11,7 +11,7 @@
 
 (() => {
   const { elements, elementOrder, view: V, step: STEP } = KData;
-  const VERSION = 'v1.47';
+  const VERSION = 'v1.48';
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), view = $('view'), glow = $('glow');
@@ -587,6 +587,7 @@
       const dot = t.querySelector('.dot'); if (dot) dot.remove();
       if (t.dataset.tab === 'stats' && p.points > 0) t.insertAdjacentHTML('beforeend', '<i class="dot"></i>');
       if (t.dataset.tab === 'runes' && p.inventory.some(o => o.fresh)) t.insertAdjacentHTML('beforeend', '<i class="dot new"></i>');
+      if (t.dataset.tab === 'mastery' && KData.elementOrder.some(el => game.masteryReady(p, el))) t.insertAdjacentHTML('beforeend', '<i class="dot"></i>');
     }
     for (const v of document.querySelectorAll('.rest-view')) v.hidden = v.dataset.view !== restTab;
     // stats
@@ -604,6 +605,33 @@
       b.addEventListener('click', () => { if (act('spendPoint', s.id)) { buildRest(); save(true); const nb = grid.querySelectorAll('.plus')[P.stats.indexOf(s)]; if (nb && !nb.disabled) nb.focus({ preventScroll: true }); } });
       row.appendChild(b);
       grid.appendChild(row);
+    }
+    // v1.48 (plan step 7): mastery, a card for each element: its rank, how far to the next, and its five ranks (a fork at
+    // II and IV). A rank that is ready is taken here (at a fork, by choosing one side); a fork taken can be changed for shards.
+    const mv = $('masteryView');
+    if (mv) {
+      const MS = KData.mastery, RN = ['I', 'II', 'III', 'IV', 'V']; mv.innerHTML = '';
+      for (const el of KData.elementOrder) {
+        const r = p.rank[el] || 0, need = r < 5 ? game.masteryNeed(r + 1) : 1, have = Math.floor(p.mxp[el] || 0), ready = game.masteryReady(p, el);
+        const box = document.createElement('div'); box.className = 'mastery'; box.style.setProperty('--c', elements[el].css);
+        box.innerHTML = `<div class="mh"><span class="si">${KIcon(el)}</span><b>${elements[el].name}</b><span class="mr">${r ? 'Rank ' + RN[r - 1] : 'No rank yet'} · ${Math.round(100 * game.masteryPower(p, el))}% harder</span>`
+          + `<span class="mp">${r >= 5 ? 'Mastered' : ready ? `Rank ${RN[r]} is ready` : `${have} of ${need}`}</span></div><div class="mbar"><i style="width:${r >= 5 ? 100 : Math.min(100, 100 * have / need).toFixed(1)}%"></i></div>`;
+        MS.trees[el].forEach((n, k) => {
+          const tier = k + 1, taken = tier <= r, next = tier === r + 1, opts = Array.isArray(n) ? n : [n], row = document.createElement('div');
+          row.className = 'mrow' + (taken ? ' taken' : '') + (opts.length > 1 ? ' fork' : ''); row.innerHTML = `<span class="mt">${RN[k]}</span>`;
+          opts.forEach((o, ci) => {
+            const chosen = taken && (opts.length === 1 || (p.fork[el][tier === 2 ? 0 : 1] || 0) === ci), swap = taken && !chosen, take = next && ready;
+            const b = document.createElement(take || swap ? 'button' : 'div'); if (take || swap) b.type = 'button';
+            b.className = 'mnode' + (chosen ? ' on' : '') + (take ? ' ready' : '');
+            b.innerHTML = `<b>${o.name}</b><small>${o.desc}</small>` + (swap ? `<em>Change to this · ${MS.swapCost} shards</em>` : take ? `<em>${opts.length > 1 ? 'Choose this' : 'Take this rank'}</em>` : '');
+            if (take) b.addEventListener('click', () => { if (act('takeRank', el, ci)) { buildRest(); save(true); } });
+            if (swap) { b.disabled = (p.shards || 0) < MS.swapCost; b.addEventListener('click', () => { if (act('swapFork', el, tier, ci)) { buildRest(); save(true); } }); }
+            row.appendChild(b);
+          });
+          box.appendChild(row);
+        });
+        mv.appendChild(box);
+      }
     }
     // travel
     const tl = $('travelList');
@@ -676,6 +704,7 @@
       else if (e.type === 'save') save(true);
       else if (e.type === 'died') toast('Your golem crumbled. It rises again at the last Lodestone.', 'died');
       else if (e.type === 'toast') toast(e.text, e.kind || '');
+      else if (e.type === 'mastery') { if (e.p === ME) toast(`${elements[e.el].name} mastery ${['I', 'II', 'III', 'IV', 'V'][e.rank - 1]} is ready · take it at a Lodestone`, 'big'); }   // v1.48
       else if (e.type === 'learn') { const S = KData.specials[e.id]; toast(`${e.how === 'tome' ? 'A tome' : 'Discovered'}: ${S.name} · ${S.seq.map(x => elements[x].name).join(', ')} · ${S.cost} mana`, 'big'); }
     }
     game.events.length = 0;

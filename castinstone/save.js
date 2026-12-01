@@ -16,6 +16,7 @@ const KSave = (() => {
       x: Math.round(p.x), y: Math.round(p.y), hp: Math.round(p.hp), mana: Math.round(p.mana),
       level: p.level, xp: p.xp, points: p.points, alloc: p.alloc, queue: p.queue, known: p.known, skin: p.skin,
       runes: p.runes || null, inventory: p.inventory || null, shards: p.shards || 0, bought: p.bought || 0,
+      mxp: p.mxp, rank: p.rank, fork: p.fork,   // v1.48: element mastery
     };
   }
   function serialize(game) {
@@ -48,6 +49,11 @@ const KSave = (() => {
     p.level = num(s.level, 1, 999, 1); p.xp = num(s.xp, 0, 1e7, 0); p.points = num(s.points, 0, 9999, 0);
     p.alloc = {};
     for (const st of KData.progression.stats) if (s.alloc && Number.isFinite(s.alloc[st.id])) p.alloc[st.id] = num(s.alloc[st.id], 0, 999, 0);
+    for (const el of KData.elementOrder) if (s.alloc && Number.isFinite(s.alloc[el])) p.points += num(s.alloc[el], 0, 999, 0);   // v1.48: points once spent on an element come back to spend again
+    for (const el of KData.elementOrder) {   // v1.48: element mastery
+      p.mxp[el] = num(s.mxp && s.mxp[el], 0, 1e8, 0); p.rank[el] = Math.round(num(s.rank && s.rank[el], 0, 5, 0));
+      const f = s.fork && Array.isArray(s.fork[el]) ? s.fork[el] : [0, 0]; p.fork[el] = [f[0] === 1 ? 1 : 0, f[1] === 1 ? 1 : 0];
+    }
     const q = Array.isArray(s.queue) ? s.queue : Array.isArray(s.slots) ? s.slots : [];   // slots: saves from before recipes
     p.queue = q.filter(e => typeof e === 'string' && Object.prototype.hasOwnProperty.call(KData.elements, e)).slice(0, KData.recipe.max);   // v1.02: own names only ('constructor' passed and froze the save)
     if (Array.isArray(s.known)) p.known = [...new Set(s.known.filter(k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(KData.specials, k)))];

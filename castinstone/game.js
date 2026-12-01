@@ -11,7 +11,7 @@ const KGame = (() => {
   const FIXED_M = m => m === M.BEDROCK || m === M.SLAB || m === M.HARDSTONE || m === M.RUNE || m === M.PANE || m === M.THORN;   // (v1.46: and the other locks)   // v2.0: what nothing passes through or changes (v1.37: and hardstone, or Blink would step past a vault's seal)
   const { World, makeRng, STATE, SOLID, ST } = KWorld;
   const counts = new Int32Array(KData.materials.length);
-  const UI_CALLS = new Set(['spendPoint', 'equip', 'unequip', 'buyPoint', 'levelUpRune', 'breakRune', 'travel', 'setRegen', 'seeRune']);
+  const UI_CALLS = new Set(['takeRank', 'swapFork', 'spendPoint', 'equip', 'unequip', 'buyPoint', 'levelUpRune', 'breakRune', 'travel', 'setRegen', 'seeRune']);
   // water: how much of the weight it carries when fully under, the extra for things that float, drag, and splashes
   const WATER = { lift: 0.72, floatLift: 1.1, dragX: 2.5, dragY: 3, shotDrag: 4, entry: 0.45, paddle: 22, splashFrom: 45, splashMax: 14 };
   const MUD_COAT = 2.5;     // seconds a mud hit keeps slowing
@@ -259,6 +259,7 @@ const KGame = (() => {
         dead: false, respawnT: 0, lastHurt: -9, flash: 0, slotFlash: 0, lastSpell: null,
         chips, inWater: false, inMud: false, hurtBy: {},
         level: 1, xp: 0, points: 0, alloc: {}, regenMul: 1,
+        mxp: { fire: 0, water: 0, earth: 0, lightning: 0 }, rank: { fire: 0, water: 0, earth: 0, lightning: 0 }, fork: { fire: [0, 0], water: [0, 0], earth: [0, 0], lightning: [0, 0] },   // v1.48: element mastery
         runes: { head: null, core: null, arms: null, legs: null }, inventory: [], traits: new Set(), shotCount: 0, shards: 0, speedMul: 1,
       };
     }
@@ -281,7 +282,8 @@ const KGame = (() => {
       p.speedMul = 1 + 0.05 * v('speed');
       p.stats.attack = 10 + v('attack');
       p.stats.defence = 10 + v('defence');
-      for (const el of KData.elementOrder) p.stats.power[el] = 1 + 0.06 * v(el);
+      for (const el of KData.elementOrder) p.stats.power[el] = 1 + 0.06 * v(el) + this.masteryPower(p, el);   // v1.48: runestones' element bonus, and mastery
+      for (const id of this.masteryNodes(p)) p.traits.add('m:' + id);
       const hpFrac = p.hp / p.maxHp, mFrac = p.mana / p.maxMana;
       const B = this.boons(p);
       p.maxHp = PD.hp + 10 * v('vitality') + B.hp;
@@ -1106,6 +1108,69 @@ const KGame = (() => {
     has(a, trait) { return !!(a && a.traits && a.traits.has(trait)); }
     sfx(name, x, y, vol = 1) { if (this.sounds.length < 40) this.sounds.push([name, x, y, vol]); }
 
+    // ---------- v1.48 (plan step 7): element mastery (KData.mastery) ----------
+    masteryNeed(rank) {   // the mastery in all that rank `rank` (1 to 5) needs
+      const MS = KData.mastery, P = KData.progression, L = MS.needAt[rank - 1]; let s = 0; for (let l = 1; l < L; l++) s += P.xpFor(l); return Math.round(s * MS.share);
+    }
+    masteryNodes(p) {   // the nodes a golem holds: every rank taken, the fork's choice at II and IV
+      const out = [], T = KData.mastery.trees; if (!p.rank) return out;
+      for (const el of KData.elementOrder) for (let r = 1; r <= (p.rank[el] || 0); r++) { const n = T[el][r - 1]; out.push(Array.isArray(n) ? n[(p.fork[el] || [0, 0])[r === 2 ? 0 : 1] ? 1 : 0].id : n.id); }
+      return out;
+    }
+    masteryPower(p, el) { const r = (p.rank && p.rank[el]) || 0; return KData.mastery.perRank * r + (r >= 3 ? KData.mastery.perRank : 0); }   // (III: 8% again)
+    masteryReady(p, el) { const r = (p.rank && p.rank[el]) || 0; return r < 5 && (p.mxp[el] || 0) >= this.masteryNeed(r + 1); }
+    gainMastery(p, el, amount) {
+      if (!p.mxp || !(amount > 0)) return;
+      const was = this.masteryReady(p, el); p.mxp[el] = (p.mxp[el] || 0) + amount;
+      if (!was && this.masteryReady(p, el)) this.events.push({ p: p.id, type: 'mastery', el, rank: p.rank[el] + 1 });
+    }
+    takeRank(p, el, choice) {   // at a Lodestone (from the rest page, through act())
+      if (!KData.mastery.trees[el] || !this.masteryReady(p, el)) return false;
+      const r = p.rank[el] + 1, node = KData.mastery.trees[el][r - 1];
+      if (Array.isArray(node)) { if (choice !== 0 && choice !== 1) return false; p.fork[el][r === 2 ? 0 : 1] = choice; }
+      p.rank[el] = r; this.applyStats(p); this.sfx('level', p.x, p.y, 0.7);
+      return true;
+    }
+    swapFork(p, el, tier, choice) {   // change a fork already taken, for shards
+      const MS = KData.mastery; if (!MS.trees[el] || (tier !== 2 && tier !== 4) || (choice !== 0 && choice !== 1)) return false;
+      if ((p.rank[el] || 0) < tier || p.fork[el][tier === 2 ? 0 : 1] === choice || (p.shards || 0) < MS.swapCost) return false;
+      p.shards -= MS.swapCost; p.fork[el][tier === 2 ? 0 : 1] = choice; this.applyStats(p);
+      return true;
+    }
+    // what a golem's mastery does when its spell hits a creature (amount: the damage before it lands; returns it changed)
+    masteryHit(a, src, spell, amount, kn) {
+      const h = id => this.has(src, 'm:' + id), q = KRecipe.parse(spell).q, has = el => q.includes(el), near = (r, f) => this.enemies.filter(o => o !== a && !o.dead && !o.asleep && Math.hypot(o.x - a.x, (o.y - o.h / 2) - (a.y - a.h / 2)) < r && (!f || f(o)));
+      const burning = a.burnT > 0, wet = a.wetT > 0;
+      if (has('fire')) {
+        if (h('cinders') && burning) amount *= 1.25;
+        if (h('kiln') && burning) src.mana = Math.min(src.maxMana, src.mana + 2);
+        if (h('kindling')) { a.burnT = Math.max(a.burnT || 0, 2); a.burnBy = src; }
+      }
+      if (has('water')) {
+        if (h('soak')) a.wetT = Math.max(a.wetT || 0, KData.statuses.wet.time * 2);
+        if (h('undertow')) a.slowT = Math.max(a.slowT || 0, 1.5);
+        if (h('pressure')) { kn.x *= 1.5; kn.y *= 1.5; }
+        if (h('frost') && wet) a.stunT = Math.max(a.stunT || 0, 0.8);
+        if (h('deluge')) for (const o of near(50, o => o.wetT > 0)) this.hurt(o, amount / 3, 0, 0, 'chain', src, null);
+      }
+      if (has('earth')) {
+        if (h('heft')) { kn.x *= 1.33; kn.y *= 1.33; }
+        if (h('shatter')) for (const o of near(30)) this.hurt(o, amount / 4, 0, 0, 'chain', src, null);
+        if (h('bulwark')) src.bulwarkT = 3;
+        if (h('quake')) a.stunT = Math.max(a.stunT || 0, 0.6);
+      }
+      if (has('lightning')) {
+        if (h('spark') && this.rand() < 1 / 6) a.stunT = Math.max(a.stunT || 0, 0.5);
+        if (h('overcharge') && !near(60).length) amount *= 1.3;
+        const jumps = (h('chain') ? 1 : 0) + (h('storm') ? 2 : 0);
+        if (jumps) { const list = near(50).sort((p1, p2) => Math.hypot(p1.x - a.x, p1.y - a.y) - Math.hypot(p2.x - a.x, p2.y - a.y)).slice(0, jumps);
+          for (const o of list) { this.hurt(o, amount / 2, 0, 0, 'chain', src, null); this.fx.push({ kind: 'bolt', pts: this.jagged(a.x, a.y - a.h / 2, o.x, o.y - o.h / 2), t: 0, T: 0.15, color: [255, 246, 170] }); } }
+        if (h('conductor') && wet) for (const o of near(80, o => o.wetT > 0)) this.hurt(o, amount / 2, 0, 0, 'chain', src, null);
+        if (h('thunderhead') && (src.lnHits = (src.lnHits || 0) + 1) % 5 === 0) { amount *= 2; src.mana = Math.min(src.maxMana, src.mana + 10); }
+      }
+      return amount;
+    }
+
     spendPoint(p, id) {
       if (p.points <= 0 || !KData.progression.stats.some(s => s.id === id)) return false;
       p.points--; p.alloc[id] = (p.alloc[id] || 0) + 1;
@@ -1346,11 +1411,12 @@ const KGame = (() => {
       p.moveWas = moveActive;
       if (p.safeT > 0) p.safeT -= DT;
       if (p.flameT > 0) p.flameT -= DT;
+      if (p.bulwarkT > 0) p.bulwarkT -= DT; if (p.hideT > 0) p.hideT -= DT;   // v1.48
       for (const e of a.events) if (e.type === 'interact' && p.nearStone) { this.events.push({ p: p.id, type: 'rest', stone: p.nearStone }); p.calmT = 5; }   // resting heals; it does not bring creatures back (v0.70)
 
       // mana refills on its own, faster on the ground
       if (p.manaWait > 0) p.manaWait -= DT;
-      else p.mana = Math.min(p.maxMana, p.mana + (p.grounded ? PD.manaGroundRegen : PD.manaRegen) * (p.regenMul || 1) * DT);
+      else p.mana = Math.min(p.maxMana, p.mana + (p.grounded ? PD.manaGroundRegen : PD.manaRegen) * (p.regenMul || 1) * (p.inWater && this.has(p, 'm:wellspring') ? 1.25 : 1) * DT);
 
       // health comes back slowly once nothing has hurt you for a while, unless the cave is set to hard
       if (this.regen && p.hp < p.maxHp && this.time - p.lastHurt > PD.regenDelay) p.hp = Math.min(p.maxHp, p.hp + PD.regen * DT);
@@ -1458,6 +1524,7 @@ const KGame = (() => {
     }
 
     spend(p, amount) {
+      if (this.has(p, 'm:stonehide') && p.queue && p.queue.includes('earth')) p.hideT = 2;   // v1.48: Stonehide
       if (p.prismT > 0) amount *= 0.5;   // Prism: every spell costs half
       p.mana -= amount;
       p.castT = this.time; p.castX = p.x; p.castY = p.y;   // for culprit(): who set off what happens next nearby
@@ -2255,7 +2322,8 @@ const KGame = (() => {
         if ((target.slowT > 0 || target.inMud) && els.includes(S.muddy.boosts)) mods *= S.muddy.by;
         if (target.burnT > 0 && els.includes(S.burning.boosts)) mods *= S.burning.by;
       }
-      return base * pow * (2 * atk / (atk + ts.defence)) * mods;
+      const def = src && els && els.includes('earth') && this.has(src, 'm:mountain') ? ts.defence * 0.5 : ts.defence;   // v1.48: Mountain
+      return base * pow * (2 * atk / (atk + def)) * mods;
     }
     affinity(a, el) { if (a.kind === 'part') return a.aff && a.aff[el] != null ? a.aff[el] : 1; const E = a.kind === 'boss' ? KData.bosses[a.type] : KData.enemies[a.kind]; return E && E.affinity && E.affinity[el] != null ? E.affinity[el] : 1; }
     statusText(a) {
@@ -2292,6 +2360,7 @@ const KGame = (() => {
       }
       this._aff = 1;
       amount = this.damage(src || null, a, amount, spell);
+      if (spell && src && src.kind === 'player' && src.rank && a.kind !== 'player' && a.kind !== 'dummy' && a.kind !== 'part' && kind !== 'chain' && kind !== 'burn') { const kn = { x: kx || 0, y: ky || 0 }; amount = this.masteryHit(a, src, spell, amount, kn); kx = kn.x; ky = kn.y; }   // v1.48: mastery
       if (a.champion && a.lair) amount *= this.lairMul(a);   // v1.47: what its lair does for it, or against it
       if (a.kind === 'boss' && a.lair && (a.lair.hall || a.lair.chamber)) { const hm = a.lair.hall ? this.hallMul(a) : this.chamberMul(a); if (!hm) { if (this.time - (a.markAt ?? -9) > 0.8) { a.markAt = this.time; this.fx.push({ kind: 'num', x: a.x, y: a.y - a.h / 2 - 4, val: 0, t: 0, T: 0.8, color: [150, 150, 170] }); } return; } amount *= hm; }   // v1.39: the lamps shield him
       // an aimed shot that lands on a creature's weak spot does half as much again
@@ -2305,9 +2374,10 @@ const KGame = (() => {
         if (this.time - (a.markAt ?? -9) > 0.8) { a.markAt = this.time; this.fx.push({ kind: 'num', x: a.x, y: a.y - a.h - 2, val: 0, t: 0, T: 0.8, color: [150, 150, 170] }); }
         return;
       }
-      if (a.kind === 'player') { if (a.skinT > 0) amount *= 1 - KData.specials.stoneskin.reduce; if (a.guardT > 0) amount *= 1 - (a.guard || 0); if (a.titanT > 0) { amount *= 1 - KData.specials.titan.reduce; kx = (kx || 0) * 0.2; ky = (ky || 0) * 0.2; } }
+      if (a.kind === 'player') { if (a.bulwarkT > 0) amount *= 0.85; if (a.hideT > 0) amount *= 0.8;   /* v1.48: Bulwark, Stonehide */ if (a.skinT > 0) amount *= 1 - KData.specials.stoneskin.reduce; if (a.guardT > 0) amount *= 1 - (a.guard || 0); if (a.titanT > 0) { amount *= 1 - KData.specials.titan.reduce; kx = (kx || 0) * 0.2; ky = (ky || 0) * 0.2; } }
       if (src && src.titanT > 0 && a !== src) amount *= KData.specials.titan.damage;
       this.showDamage(a, amount, kind, src);
+      if (spell && src && src.kind === 'player' && a.kind !== 'player' && a.kind !== 'dummy' && a.kind !== 'part' && amount > 0) { const q = KRecipe.parse(spell).q, m = (a.elDmg = a.elDmg || {})[src.id] = a.elDmg[src.id] || {}; for (const el of q) m[el] = (m[el] || 0) + amount / q.length; }   // v1.48: which elements hurt it, for mastery
       if (chain) {
         // lightning jumps on to one more enemy per copy, for a share of the damage (held spells: in pulses)
         a._chainAcc = (a._chainAcc || 0) + raw;
@@ -2383,6 +2453,17 @@ const KGame = (() => {
       // experience to whoever hit it last (hazards a player caused count for 8 s)
       if (a.kind !== 'player' && a.kind !== 'dummy' && a.lastHitBy && this.time - a.lastHitAt < 8 && !a.lastHitBy.dead)
         this.shareXp(a, a.lastHitBy, Math.max(1, Math.round(KData.progression.killXp(a.level || 1, a.kind, a.elite) * (a.champion ? KData.champions.xp : 1) * KData.progression.underLevel(a.lastHitBy.level - (a.level || 1)))), 'kill');
+      if (a.kind !== 'player' && a.kind !== 'dummy' && a.elDmg) {   // v1.48: mastery, from what each golem's elements did to it
+        for (const p of this.players) { const m = a.elDmg[p.id]; if (!m || p.dead) continue; let tot = 0; for (const el in m) tot += m[el]; if (!(tot > 0)) continue;
+          const xp = KData.progression.killXp(a.level || 1, a.kind, a.elite) * (a.champion ? KData.champions.xp : 1) * KData.progression.underLevel(p.level - (a.level || 1));
+          for (const el in m) this.gainMastery(p, el, xp * m[el] / tot); }
+        a.elDmg = null;
+      }
+      if (a.kind !== 'player' && a.burnT > 0 && a.burnBy && a.burnBy.kind === 'player') {
+        const by = a.burnBy;
+        if (this.has(by, 'm:wildfire')) { let o = null, d = 60; for (const e of this.enemies) if (e !== a && !e.dead && !e.asleep) { const dd = Math.hypot(e.x - a.x, e.y - a.y); if (dd < d) { d = dd; o = e; } } if (o) { o.burnT = Math.max(o.burnT || 0, 3); o.burnBy = by; } }
+        if (this.has(by, 'm:pyre')) { const w = this.world; for (let k = 0; k < 40; k++) { const an = k / 40 * Math.PI * 2, x = Math.round(a.x + Math.cos(an) * (6 + (k % 3) * 3)), y = Math.round(a.y - a.h / 2 + Math.sin(an) * (6 + (k % 3) * 3)); if (w.get(x, y) === M.EMPTY) w.set(x, y, M.FIRE); } this.sfx('fireball', a.x, a.y, 0.8); }
+      }
       if (a.champion) this.defeat('champ:' + a.kind);   // v1.01: however it fell
       if (a.champion && a.lastHitBy) {
         // a champion falls for good: a Legendary runestone, a tome and shards
@@ -2426,6 +2507,7 @@ const KGame = (() => {
       if ((e.anchored || e.noclip || e.ghost) && e.burnT > 0) e.burnT -= DT;   // v1.01: these skip physics, where burning is counted down
       e.asleep = !e.dead && !this.players.some(q => Math.abs(q.x - e.x) < E.awake && Math.abs(q.y - e.y) < E.awake * 0.7);
       if (e.asleep) return;
+      if (e.stunT > 0) { e.stunT -= DT; e.vx *= Math.exp(-25 * DT); if (e.flying) e.vy *= Math.exp(-25 * DT); if (this.rand() < 0.2) this.burst(e.x, e.y - e.h, 1, [[255, 246, 170], [200, 220, 255]], 30); return; }   // v1.48: stunned (Spark, Quake, Frost)
       if (e.dead) return;   // the dead stay dead until their time is up (returnTick)
       // just risen at a Lodestone, or just left one: nothing hunts you for a few seconds unless you hurt it
       if (this.time - (e.lastHurt ?? -9) > 2 && this.players.every(q => q.dead || q.calmT > 0)) { e.lastSeen = -9; if (!e.flying) e.vx *= 0.9; return; }
@@ -4174,7 +4256,7 @@ const KGame = (() => {
       if (a.burnT > 0) {
         // burning (Ember visor): 6 a second for 3 s, from whoever set it
         a.burnT -= DT;
-        this.hurt(a, 6 * DT * (this.has(a, 'cinderskin') ? 0.5 : 1), 0, 0, 'burn', a.burnBy && !a.burnBy.dead ? a.burnBy : null, 'fire+fire');
+        this.hurt(a, 6 * DT * (this.has(a, 'cinderskin') ? 0.5 : 1) * (a.kind !== 'player' && a.burnBy && this.has(a.burnBy, 'm:inferno') ? 2 : 1), 0, 0, 'burn', a.burnBy && !a.burnBy.dead ? a.burnBy : null, 'fire+fire');   // (v1.48: Inferno)
         if (a.dead) return;
         if (this.rand() < 0.3) this.burst(a.x + (this.rand() - 0.5) * a.w, a.y - this.rand() * a.h, 1, [[255, 150, 52], [255, 214, 120]], 30);
       }

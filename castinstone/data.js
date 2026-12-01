@@ -633,11 +633,51 @@ const KData = (() => {
       { id: 'vitality', name: 'Vitality', desc: '+10 maximum health.', per: 10, show: v => 100 + 10 * v },
       { id: 'mana', name: 'Mana', desc: '+6 maximum mana.', per: 6, show: v => 60 + 6 * v },
       { id: 'focus', name: 'Focus', desc: 'Mana refills 8% faster.', per: 0.08, show: v => '+' + Math.round(8 * v) + '%' },
-      { id: 'fire', name: 'Fire power', desc: 'Spells with fire hit 6% harder.', per: 0.06, show: v => '+' + Math.round(6 * v) + '%', el: 'fire' },
-      { id: 'water', name: 'Water power', desc: 'Spells with water hit 6% harder.', per: 0.06, show: v => '+' + Math.round(6 * v) + '%', el: 'water' },
-      { id: 'earth', name: 'Earth power', desc: 'Spells with earth hit 6% harder.', per: 0.06, show: v => '+' + Math.round(6 * v) + '%', el: 'earth' },
-      { id: 'lightning', name: 'Lightning power', desc: 'Spells with lightning hit 6% harder.', per: 0.06, show: v => '+' + Math.round(6 * v) + '%', el: 'lightning' },
+      // (v1.48: Fire, Water, Earth and Lightning power left this page for mastery, KData.mastery)
     ],
+  };
+
+  // v1.48 (plan step 7): element mastery. Fire, Water, Earth and Lightning left the Stats page: each element's mastery is
+  // earned by using it. When a creature dies, its experience is shared among the elements of the spells that hurt it, by
+  // how much each did (Fire, Fire, Water: two thirds to Fire), and that share is that element's mastery. A rank fills in
+  // play and is taken at a Lodestone. Ranks: I, a fork at II, III, a fork at IV, V; each rank also makes the element hit
+  // 8% harder. A fork can be changed at a Lodestone for shards. `need` is each rank's mastery in all, as a share of the
+  // experience to reach a level (so a player leaning on two elements reaches about II by the first boss, IV by the second,
+  // V in the third band; tests/progression-sim.js measures it).
+  const mastery = {
+    perRank: 0.08, swapCost: 12,
+    needAt: [4, 9, 13, 17, 23],   // the level whose total experience, times `share`, each rank needs
+    share: 0.4,
+    trees: {
+      fire: [
+        { id: 'kindling', name: 'Kindling', desc: 'Your fire spells set creatures burning.' },
+        [{ id: 'wildfire', name: 'Wildfire', desc: 'A creature that dies burning sets the nearest one burning.' }, { id: 'cinders', name: 'Cinders', desc: 'Fire hits a burning creature 25% harder.' }],
+        { id: 'fire3', name: 'Blaze', desc: 'Fire hits 8% harder again.' },
+        [{ id: 'inferno', name: 'Inferno', desc: 'Burning does twice the damage.' }, { id: 'kiln', name: 'Kiln', desc: 'A fire hit on a burning creature gives back 2 mana.' }],
+        { id: 'pyre', name: 'Pyre', desc: 'A creature that dies burning bursts into flame.' },
+      ],
+      water: [
+        { id: 'soak', name: 'Soak', desc: 'Wet lasts twice as long.' },
+        [{ id: 'undertow', name: 'Undertow', desc: 'Your water spells slow the creatures they wet.' }, { id: 'pressure', name: 'Pressure', desc: 'Water knocks creatures half as far again.' }],
+        { id: 'water3', name: 'Flood', desc: 'Water hits 8% harder again.' },
+        [{ id: 'frost', name: 'Frost', desc: 'Water on a creature already wet freezes it for a moment.' }, { id: 'wellspring', name: 'Wellspring', desc: 'Mana refills 25% faster while you stand in water.' }],
+        { id: 'deluge', name: 'Deluge', desc: 'A water hit also strikes every wet creature near it for a third.' },
+      ],
+      earth: [
+        { id: 'heft', name: 'Heft', desc: 'Earth knocks creatures a third further.' },
+        [{ id: 'shatter', name: 'Shatter', desc: 'An earth hit also hurts creatures beside it for a quarter.' }, { id: 'bulwark', name: 'Bulwark', desc: 'For 3 s after an earth hit you take 15% less.' }],
+        { id: 'earth3', name: 'Bedrock', desc: 'Earth hits 8% harder again.' },
+        [{ id: 'quake', name: 'Quake', desc: 'An earth hit knocks a creature down for a moment.' }, { id: 'stonehide', name: 'Stonehide', desc: 'For 2 s after casting earth you take 20% less.' }],
+        { id: 'mountain', name: 'Mountain', desc: 'Earth hits pass half a creature\'s defence.' },
+      ],
+      lightning: [
+        { id: 'spark', name: 'Spark', desc: 'A lightning hit stuns a creature for a moment, one time in six.' },
+        [{ id: 'chain', name: 'Chain', desc: 'A lightning hit jumps to one more creature for half.' }, { id: 'overcharge', name: 'Overcharge', desc: 'Lightning hits a lone creature 30% harder.' }],
+        { id: 'lightning3', name: 'Arc', desc: 'Lightning hits 8% harder again.' },
+        [{ id: 'storm', name: 'Storm', desc: 'A lightning hit jumps to two more creatures for half.' }, { id: 'conductor', name: 'Conductor', desc: 'A lightning hit on a wet creature also strikes every wet creature near it for half.' }],
+        { id: 'thunderhead', name: 'Thunderhead', desc: 'Every fifth lightning hit does double and gives back 10 mana.' },
+      ],
+    },
   };
 
   // ---------- Runestones (loot) ----------
@@ -820,7 +860,7 @@ const KData = (() => {
     ending: [[1.0, 4.4, 'The root is still.'], [5.0, 8.6, 'Under the mountain, the stone goes on holding.'], [9.2, 12.8, 'Above it, the cold went out of the world.'], [13.6, 17.2, 'The snow went back to water.'], [18.2, 22.0, 'And they came home.'], [23.4, 27.2, 'Cast in Stone', 'last stone']],
   };
 
-  return { story, powers, M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
+  return { mastery, story, powers, M, materials, reactions, elements, elementOrder, spells, spellKey, player, dummy, golems, baseStats, enemies, statuses, elites, bosses, modes, recipe, specials, champions, remix, acts, weakSpot, biomes, cave, progression, runes, treasure,
     world: { w: 3072, h: 1536, chunk: 32 },
     // v2.0, the deep world (DESIGN.md, "The deep world: plan"): one world, three bands stacked under the waking hall,
     // separated by bedrock floors whose only way through is each band's arena. The game since v1.31; the old caves are
